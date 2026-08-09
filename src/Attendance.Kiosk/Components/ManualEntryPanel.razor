@@ -1,0 +1,110 @@
+@using Attendance.Kiosk.Services
+
+<section class="manual-panel" role="dialog" aria-modal="true" aria-labelledby="manual-title">
+    <div class="manual-panel__header">
+        <div>
+            <p class="eyebrow">@Localizer["operator_entry"]</p>
+            <h2 id="manual-title">@Localizer["find_employee"]</h2>
+        </div>
+        <button class="icon-button" type="button" title="@Localizer["close_manual_entry"]" aria-label="@Localizer["close_manual_entry"]" @onclick="Close">
+            <RadzenIcon Icon="close" aria-hidden="true" />
+        </button>
+    </div>
+
+    <div class="manual-search-row">
+        <label class="sr-only" for="employee-search">@Localizer["search_employee_label"]</label>
+        <input id="employee-search" class="manual-search" type="search" autocomplete="off" spellcheck="false"
+               placeholder="@Localizer["search_name_team"]" @bind="SearchTerm" @bind:event="oninput" @onkeydown="HandleKeyDown" />
+        <RadzenButton ButtonStyle="ButtonStyle.Secondary" Icon="search" Text="@Localizer["search"]" Click="Search" Disabled="IsBusy" />
+    </div>
+
+    @if (!string.IsNullOrWhiteSpace(ErrorMessage))
+    {
+        <p class="manual-message manual-message--error" role="alert"><RadzenIcon Icon="error_outline" aria-hidden="true" /> @ErrorMessage</p>
+    }
+    else if (Employees.Count == 0)
+    {
+        <p class="manual-message"><RadzenIcon Icon="person_search" aria-hidden="true" /> @Localizer["no_matching_employees"]</p>
+    }
+    else
+    {
+        <div class="employee-list" role="listbox" aria-label="@Localizer["employees"]">
+            @foreach (var employee in Employees)
+            {
+                <button class="employee-row @(Selected?.EmployeeId == employee.EmployeeId ? "employee-row--selected" : string.Empty)"
+                        type="button" role="option" aria-selected="@(Selected?.EmployeeId == employee.EmployeeId)"
+                        @onclick="() => Select(employee)">
+                    <span class="employee-avatar" aria-hidden="true">@Initials(employee.PrivacyName)</span>
+                    <span class="employee-copy">
+                        <strong>@employee.PrivacyName</strong>
+                        <small>@(employee.Department ?? Localizer["employee"])</small>
+                    </span>
+                    <RadzenIcon Icon="@(Selected?.EmployeeId == employee.EmployeeId ? "check_circle" : "chevron_right")" aria-hidden="true" />
+                </button>
+            }
+        </div>
+    }
+
+    <div class="manual-actions">
+        <RadzenButton ButtonStyle="ButtonStyle.Primary" Icon="login" Text="@Localizer["check_in"]" Click="CheckIn" Disabled="@(Selected is null || IsBusy)" />
+        <RadzenButton ButtonStyle="ButtonStyle.Light" Icon="logout" Text="@Localizer["check_out"]" Click="CheckOut" Disabled="@(Selected is null || IsBusy)" />
+    </div>
+    <p class="manual-footnote"><RadzenIcon Icon="verified_user" aria-hidden="true" /> @Localizer["manual_saved_hint"]</p>
+</section>
+
+@code {
+    [Parameter, EditorRequired]
+    public IReadOnlyList<KioskEmployee> Employees { get; set; } = [];
+
+    [Parameter]
+    public KioskEmployee? Selected { get; set; }
+
+    [Parameter]
+    public bool IsBusy { get; set; }
+
+    [Parameter]
+    public string? ErrorMessage { get; set; }
+
+    [Parameter]
+    public EventCallback<string> OnSearch { get; set; }
+
+    [Parameter]
+    public EventCallback<KioskEmployee> OnSelect { get; set; }
+
+    [Parameter]
+    public EventCallback<KioskAttendanceAction> OnRecord { get; set; }
+
+    [Parameter]
+    public EventCallback OnClose { get; set; }
+
+    [Inject]
+    private IKioskLocalizer Localizer { get; set; } = default!;
+
+    private string SearchTerm { get; set; } = string.Empty;
+
+    private async Task Search() => await OnSearch.InvokeAsync(SearchTerm);
+
+    private async Task HandleKeyDown(KeyboardEventArgs args)
+    {
+        if (args.Key.Equals("Enter", StringComparison.Ordinal))
+        {
+            await Search();
+        }
+    }
+
+    private async Task Select(KioskEmployee employee) => await OnSelect.InvokeAsync(employee);
+
+    private async Task CheckIn() => await OnRecord.InvokeAsync(KioskAttendanceAction.CheckIn);
+
+    private async Task CheckOut() => await OnRecord.InvokeAsync(KioskAttendanceAction.CheckOut);
+
+    private async Task Close() => await OnClose.InvokeAsync();
+
+    private static string Initials(string name)
+    {
+        var words = name.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        return words.Length > 1
+            ? string.Concat(words[0][0], words[^1][0]).ToUpperInvariant()
+            : name[..Math.Min(2, name.Length)].ToUpperInvariant();
+    }
+}

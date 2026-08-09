@@ -1,0 +1,23 @@
+<div class="status-item status-item--@Tone">
+    <span class="status-item__icon" aria-hidden="true">
+        <RadzenIcon Icon="@Icon" />
+    </span>
+    <span class="status-item__copy">
+        <span class="status-item__label">@Label</span>
+        <strong class="status-item__value">@Value</strong>
+    </span>
+</div>
+
+@code {
+    [Parameter]
+    public string Icon { get; set; } = string.Empty;
+
+    [Parameter]
+    public string Label { get; set; } = string.Empty;
+
+    [Parameter]
+    public string Value { get; set; } = string.Empty;
+
+    [Parameter]
+    public string Tone { get; set; } = "positive";
+}

@@ -1,7 +1,159 @@
-﻿@page "/"
+@page "/"
+@using Attendance.Application.Authorization
+@using Microsoft.AspNetCore.Authorization
 
-<PageTitle>Home</PageTitle>
+@attribute [Authorize(Policy = AttendancePolicies.ViewAttendance)]
 
-<h1>Hello, world!</h1>
+@inject IAdminQueryService AdminQueries
+@inject NavigationManager Navigation
+@inject Attendance.Server.Features.Admin.Localization.AdminText T
 
-Welcome to your new app.
+<PageTitle>@T["Page_Dashboard_Title"] · Checkin</PageTitle>
+
+<div class="admin-page-heading">
+    <div>
+        <div class="admin-kicker">@T["Page_Dashboard_Kicker"] · @DateTimeOffset.Now.ToString("ddd, dd MMM")</div>
+        <h1>@T["Page_Dashboard_Title"]</h1>
+        <p>@T["Page_Dashboard_Description"]</p>
+    </div>
+    <div class="admin-page-heading__actions">
+        <RadzenButton Text='@T["Action_ReviewAttendance"]' Icon="schedule" ButtonStyle="ButtonStyle.Light" Click="@(() => Navigation.NavigateTo("attendance"))" />
+        <RadzenButton Text='@T["Action_Refresh"]' Icon="refresh" ButtonStyle="ButtonStyle.Primary" Click="RefreshAsync" Disabled="@loading" />
+    </div>
+</div>
+
+@if (loading)
+{
+    <div class="admin-card" role="status" aria-live="polite">
+        <RadzenProgressBar Value="100" ShowValue="false" Mode="ProgressBarMode.Indeterminate" />
+        <p class="admin-text-muted" style="margin: 12px 0 0;">@T["Page_Loading"]</p>
+    </div>
+}
+else if (!string.IsNullOrWhiteSpace(errorMessage))
+{
+    <div class="admin-alert admin-alert--error" role="alert">
+        <RadzenIcon Icon="error_outline" />
+        <span>@errorMessage</span>
+        <RadzenButton Text='@T["Action_TryAgain"]' ButtonStyle="ButtonStyle.Danger" Size="ButtonSize.Small" Click="RefreshAsync" />
+    </div>
+}
+else if (snapshot is not null)
+{
+    <section class="admin-grid admin-grid--stats" aria-label='@T["Page_Dashboard_Title"]'>
+        <div class="admin-card admin-stat-card">
+            <div class="admin-stat-card__label"><span>@T["Metric_ActiveSites"]</span><RadzenIcon class="admin-stat-card__icon" Icon="business" /></div>
+            <div class="admin-stat-card__value">@snapshot.ActiveSites</div>
+            <div class="admin-stat-card__hint">@T["Metric_ActiveSitesHint"]</div>
+        </div>
+        <div class="admin-card admin-stat-card">
+            <div class="admin-stat-card__label"><span>@T["Metric_TerminalsOnline"]</span><RadzenIcon class="admin-stat-card__icon" Icon="sensors" /></div>
+            <div class="admin-stat-card__value">@snapshot.OnlineTerminals <span style="font-size: .95rem; color: var(--color-muted);">/ @snapshot.ActiveTerminals</span></div>
+            <div class="admin-stat-card__hint">@T["Metric_TerminalsHint", snapshot.DegradedTerminals, snapshot.OfflineTerminals]</div>
+        </div>
+        <div class="admin-card admin-stat-card">
+            <div class="admin-stat-card__label"><span>@T["Metric_QueueWaiting"]</span><RadzenIcon class="admin-stat-card__icon" Icon="sync_problem" /></div>
+            <div class="admin-stat-card__value">@snapshot.PendingEvents</div>
+            <div class="admin-stat-card__hint">@PendingAge(snapshot.OldestPendingEventUtc)</div>
+        </div>
+        <div class="admin-card admin-stat-card">
+            <div class="admin-stat-card__label"><span>@T["Metric_NeedsReview"]</span><RadzenIcon class="admin-stat-card__icon" Icon="flag" /></div>
+            <div class="admin-stat-card__value">@snapshot.UnresolvedExceptions</div>
+            <div class="admin-stat-card__hint">@T["Metric_OpenSessions", snapshot.OpenSessions]</div>
+        </div>
+    </section>
+
+    <div class="admin-grid admin-grid--split">
+        <section class="admin-card admin-card--flush" aria-labelledby="activity-heading">
+            <div class="admin-card__header" style="padding: 20px 20px 0;">
+                <div>
+                    <h2 class="admin-card__title" id="activity-heading">@T["Activity_Title"]</h2>
+                    <p class="admin-card__subtitle">@T["Activity_Subtitle"]</p>
+                </div>
+                <RadzenButton Text='@T["Action_AuditTrail"]' Icon="arrow_forward" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small" Click="@(() => Navigation.NavigateTo("audit"))" />
+            </div>
+            @if (snapshot.RecentActivity.Count == 0)
+            {
+                <div class="admin-empty"><RadzenIcon Icon="history" />@T["Activity_Empty"]</div>
+            }
+            else
+            {
+                <div class="admin-table-wrap">
+                    <table class="admin-table">
+                        <thead><tr><th scope="col">@T["Table_Action"]</th><th scope="col">@T["Table_Entity"]</th><th scope="col">@T["Table_When"]</th></tr></thead>
+                        <tbody>
+                            @foreach (var activity in snapshot.RecentActivity)
+                            {
+                                <tr>
+                                    <td><div class="admin-table__primary">@activity.Action</div><div class="admin-table__secondary">@MaskActor(activity.ActorLabel)</div></td>
+                                    <td>@activity.EntityType</td>
+                                    <td>@activity.CreatedAtUtc.ToLocalTime().ToString("g")</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </section>
+
+        <section class="admin-card" aria-labelledby="terminal-health-heading">
+            <div class="admin-card__header">
+                <div>
+                    <h2 class="admin-card__title" id="terminal-health-heading">@T["TerminalHealth_Title"]</h2>
+                    <p class="admin-card__subtitle">@T["TerminalHealth_Subtitle"]</p>
+                </div>
+                <RadzenButton Text='@T["Action_Manage"]' Icon="arrow_forward" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small" Click="@(() => Navigation.NavigateTo("sites"))" />
+            </div>
+            <div class="admin-metric-line"><span class="admin-metric-line__label">@T["Status_Online"]</span><span class="admin-status admin-status--success">@snapshot.OnlineTerminals</span></div>
+            <div class="admin-metric-line"><span class="admin-metric-line__label">@T["Status_Degraded"]</span><span class="admin-status admin-status--warning">@snapshot.DegradedTerminals</span></div>
+            <div class="admin-metric-line"><span class="admin-metric-line__label">@T["Status_Offline"]</span><span class="admin-status admin-status--danger">@snapshot.OfflineTerminals</span></div>
+            <div class="admin-metric-line"><span class="admin-metric-line__label">@T["Metric_QueueWaiting"]</span><span class="admin-metric-line__value">@snapshot.PendingEvents</span></div>
+        </section>
+    </div>
+}
+
+@code {
+    private AdminDashboardSnapshot? snapshot;
+    private bool loading = true;
+    private string? errorMessage;
+
+    protected override Task OnInitializedAsync() => RefreshAsync();
+
+    private async Task RefreshAsync()
+    {
+        loading = true;
+        errorMessage = null;
+        try
+        {
+            snapshot = await AdminQueries.GetDashboardAsync(CancellationToken.None);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            errorMessage = T["Dashboard_Error"];
+        }
+        finally
+        {
+            loading = false;
+        }
+    }
+
+    private string PendingAge(DateTimeOffset? oldest)
+    {
+        if (!oldest.HasValue)
+        {
+            return T["Dashboard_NoEvents"];
+        }
+
+        var age = DateTimeOffset.UtcNow - oldest.Value.ToUniversalTime();
+        return age.TotalMinutes < 1 ? T["Dashboard_Age_Minute"] : T["Dashboard_Age_Minutes", Math.Floor(age.TotalMinutes)];
+    }
+
+    private string MaskActor(string actor)
+    {
+        if (string.IsNullOrWhiteSpace(actor))
+        {
+            return T["Dashboard_System"];
+        }
+
+        return actor.Length <= 10 ? actor : $"{actor[..6]}…{actor[^3..]}";
+    }
+}

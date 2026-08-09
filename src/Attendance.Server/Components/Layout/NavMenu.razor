@@ -1,72 +1,80 @@
+@using Attendance.Application.Authorization
 @implements IDisposable
 
 @inject NavigationManager NavigationManager
+@inject Attendance.Server.Features.Admin.Localization.AdminText T
 
-<div class="top-row ps-3 navbar navbar-dark">
-    <div class="container-fluid">
-        <a class="navbar-brand" href="">Attendance.Server</a>
+<div class="admin-nav">
+    <div class="admin-brand">
+        <span class="admin-brand__mark" aria-hidden="true"><RadzenIcon Icon="how_to_reg" /></span>
+        <span>
+            <span class="admin-brand__name">Checkin</span>
+            <span class="admin-brand__caption">Attendance admin</span>
+        </span>
     </div>
-</div>
 
-<input type="checkbox" title="Navigation menu" class="navbar-toggler" />
-
-<div class="nav-scrollable" onclick="document.querySelector('.navbar-toggler').click()">
-    <nav class="nav flex-column">
-        <div class="nav-item px-3">
-            <NavLink class="nav-link" href="" Match="NavLinkMatch.All">
-                <span class="bi bi-house-door-fill-nav-menu" aria-hidden="true"></span> Home
-            </NavLink>
-        </div>
-
-        <div class="nav-item px-3">
-            <NavLink class="nav-link" href="counter">
-                <span class="bi bi-plus-square-fill-nav-menu" aria-hidden="true"></span> Counter
-            </NavLink>
-        </div>
-
-        <div class="nav-item px-3">
-            <NavLink class="nav-link" href="weather">
-                <span class="bi bi-list-nested-nav-menu" aria-hidden="true"></span> Weather
-            </NavLink>
-        </div>
-
-        <div class="nav-item px-3">
-            <NavLink class="nav-link" href="auth">
-                <span class="bi bi-lock-nav-menu" aria-hidden="true"></span> Auth Required
-            </NavLink>
-        </div>
-
-        <AuthorizeView>
+    <nav class="admin-nav__links" aria-label="Primary navigation">
+        <span class="admin-nav__section">@T["Nav_Workspace"]</span>
+        <NavLink class="admin-nav__link" href="" Match="NavLinkMatch.All">
+            <RadzenIcon Icon="grid_view" /> <span>@T["Nav_Dashboard"]</span>
+        </NavLink>
+        <AuthorizeView Policy="@AttendancePolicies.ViewAttendance">
             <Authorized>
-                <div class="nav-item px-3">
-                    <NavLink class="nav-link" href="Account/Manage">
-                        <span class="bi bi-person-fill-nav-menu" aria-hidden="true"></span> @context.User.Identity?.Name
-                    </NavLink>
-                </div>
-                <div class="nav-item px-3">
-                    <form action="Account/Logout" method="post">
-                        <AntiforgeryToken />
-                        <input type="hidden" name="ReturnUrl" value="@currentUrl" />
-                        <button type="submit" class="nav-link">
-                            <span class="bi bi-arrow-bar-left-nav-menu" aria-hidden="true"></span> Logout
-                        </button>
-                    </form>
-                </div>
+                <NavLink class="admin-nav__link" href="attendance">
+                    <RadzenIcon Icon="schedule" /> <span>@T["Nav_Attendance"]</span>
+                </NavLink>
             </Authorized>
-            <NotAuthorized>
-                <div class="nav-item px-3">
-                    <NavLink class="nav-link" href="Account/Register">
-                        <span class="bi bi-person-nav-menu" aria-hidden="true"></span> Register
-                    </NavLink>
-                </div>
-                <div class="nav-item px-3">
-                    <NavLink class="nav-link" href="Account/Login">
-                        <span class="bi bi-person-badge-nav-menu" aria-hidden="true"></span> Login
-                    </NavLink>
-                </div>
-            </NotAuthorized>
+        </AuthorizeView>
+        <AuthorizeView Policy="@AttendancePolicies.ManagePeople">
+            <Authorized>
+                <NavLink class="admin-nav__link" href="people">
+                    <RadzenIcon Icon="groups" /> <span>@T["Nav_PeopleCards"]</span>
+                </NavLink>
+            </Authorized>
+        </AuthorizeView>
+
+        <span class="admin-nav__section">@T["Nav_Infrastructure"]</span>
+        <AuthorizeView Policy="@AttendancePolicies.ViewAttendance">
+            <Authorized>
+                <NavLink class="admin-nav__link" href="sites">
+                    <RadzenIcon Icon="business" /> <span>@T["Nav_SitesTerminals"]</span>
+                </NavLink>
+            </Authorized>
+        </AuthorizeView>
+
+        <AuthorizeView Policy="@AttendancePolicies.ManageUsers">
+            <Authorized>
+                <span class="admin-nav__section">@T["Nav_Administration"]</span>
+                <NavLink class="admin-nav__link" href="administration/users">
+                    <RadzenIcon Icon="manage_accounts" /> <span>@T["Nav_UsersRoles"]</span>
+                </NavLink>
+            </Authorized>
+        </AuthorizeView>
+        <AuthorizeView Policy="@AttendancePolicies.ViewAudit">
+            <Authorized>
+                <NavLink class="admin-nav__link" href="audit">
+                    <RadzenIcon Icon="history" /> <span>@T["Nav_Audit"]</span>
+                </NavLink>
+            </Authorized>
         </AuthorizeView>
     </nav>
+
+    <AuthorizeView>
+        <Authorized>
+            <div class="admin-nav__footer">
+                <a class="admin-nav__link admin-nav__link--muted" href="Account/Manage">
+                    <RadzenIcon Icon="person_outline" /> <span>@T["Nav_Account"]</span>
+                </a>
+                <form action="Account/Logout" method="post">
+                    <AntiforgeryToken />
+                    <input type="hidden" name="ReturnUrl" value="@currentUrl" />
+                    <button type="submit" class="admin-nav__link admin-nav__link--button">
+                        <RadzenIcon Icon="logout" /> <span>@T["Nav_SignOut"]</span>
+                    </button>
+                </form>
+            </div>
+        </Authorized>
+    </AuthorizeView>
 </div>
 
 @code {
@@ -84,8 +92,5 @@
         StateHasChanged();
     }
 
-    public void Dispose()
-    {
-        NavigationManager.LocationChanged -= OnLocationChanged;
-    }
+    public void Dispose() => NavigationManager.LocationChanged -= OnLocationChanged;
 }

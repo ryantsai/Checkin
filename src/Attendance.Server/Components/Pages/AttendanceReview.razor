@@ -1,0 +1,220 @@
+@page "/attendance"
+@page "/attendance/sessions"
+@using System.ComponentModel.DataAnnotations
+@using Attendance.Application.Attendance
+@using Attendance.Application.Authorization
+@using Attendance.Application.People
+@using Attendance.Application.Sites
+@using Attendance.Contracts.Synchronization
+@using Microsoft.AspNetCore.Authorization
+
+@attribute [Authorize(Policy = AttendancePolicies.ViewAttendance)]
+
+@inject IAdminQueryService AdminQueries
+@inject IPeopleManagementService PeopleService
+@inject ISiteManagementService SiteManagement
+@inject IManualAttendanceEntryService ManualAttendance
+@inject IAttendanceProjectionReconciler ProjectionReconciler
+@inject AuthenticationStateProvider AuthenticationStateProvider
+@inject Attendance.Server.Features.Admin.Localization.AdminText T
+
+<PageTitle>@T["Page_Attendance_Title"] · Checkin</PageTitle>
+
+<div class="admin-page-heading">
+    <div>
+        <div class="admin-kicker">@T["Page_Attendance_Kicker"]</div>
+        <h1>@T["Page_Attendance_Title"]</h1>
+        <p>@T["Page_Attendance_Description"]</p>
+    </div>
+    <div class="admin-page-heading__actions">
+        <AuthorizeView Policy="@AttendancePolicies.ReconcileAttendance">
+            <Authorized>
+                <RadzenButton Text='@T["Attendance_Reconcile"]' Icon="sync" ButtonStyle="ButtonStyle.Light" Click="ReconcileAsync" Disabled="@busy" />
+            </Authorized>
+        </AuthorizeView>
+        <RadzenButton Text='@T["Action_Refresh"]' Icon="refresh" ButtonStyle="ButtonStyle.Primary" Click="LoadAsync" Disabled="@busy" />
+    </div>
+</div>
+
+@if (!string.IsNullOrWhiteSpace(message))
+{
+    <div class="admin-alert @(messageIsError ? "admin-alert--error" : "admin-alert--success")" role="status"><RadzenIcon Icon="@(messageIsError ? "error_outline" : "check_circle")" /><span>@message</span></div>
+}
+
+<section class="admin-card" aria-labelledby="attendance-filters-heading">
+    <div class="admin-card__header"><div><h2 class="admin-card__title" id="attendance-filters-heading">@T["Attendance_Review"]</h2><p class="admin-card__subtitle">@T["Attendance_ReviewSubtitle"]</p></div></div>
+    <div class="admin-filter-bar">
+        <div class="admin-form-field"><label for="filter-site">@T["People_Site"]</label><RadzenDropDown id="filter-site" @bind-Value="filterSiteId" Data="@sites" TextProperty="Name" ValueProperty="Id" AllowClear="true" Placeholder='@T["Attendance_AllSites"]' Change="@(_ => LoadDataAsync())" /></div>
+        <div class="admin-form-field"><label for="filter-employee">@T["People_Employee"]</label><RadzenDropDown id="filter-employee" @bind-Value="filterEmployeeId" Data="@employees" TextProperty="DisplayName" ValueProperty="Id" AllowClear="true" Placeholder='@T["Attendance_AllEmployees"]' Change="@(_ => LoadDataAsync())" /></div>
+        <div class="admin-inline" style="padding-bottom: 8px;"><RadzenCheckBox id="unresolved-only" @bind-Value="unresolvedOnly" Change="@((bool _) => LoadDataAsync())" Name="UnresolvedOnly" /><label for="unresolved-only" style="margin-left: 7px;">@T["Attendance_UnresolvedOnly"]</label></div>
+    </div>
+</section>
+
+<div class="admin-grid admin-grid--split" style="margin-top: 17px;">
+    <section class="admin-card admin-card--flush" aria-labelledby="sessions-heading">
+        <div class="admin-card__header" style="padding: 20px 20px 0;"><div><h2 class="admin-card__title" id="sessions-heading">@T["Attendance_Sessions"]</h2><p class="admin-card__subtitle">@T["Attendance_SessionsSubtitle"]</p></div><span class="admin-code">@sessions.Count</span></div>
+        @if (loading)
+        {
+            <div class="admin-empty"><RadzenProgressBar Value="100" ShowValue="false" Mode="ProgressBarMode.Indeterminate" /></div>
+        }
+        else if (sessions.Count == 0)
+        {
+            <div class="admin-empty"><RadzenIcon Icon="schedule" />@T["Attendance_NoSessions"]</div>
+        }
+        else
+        {
+            <RadzenDataGrid Data="@sessions" TItem="AttendanceSessionRow" AllowPaging="true" PageSize="8" AllowSorting="true" Density="Density.Compact" aria-label="Derived attendance sessions">
+                <Columns>
+                    <RadzenDataGridColumn TItem="AttendanceSessionRow" Property="EmployeeLabel" Title='@T["People_Employee"]' />
+                    <RadzenDataGridColumn TItem="AttendanceSessionRow" Property="SiteName" Title='@T["People_Site"]' />
+                    <RadzenDataGridColumn TItem="AttendanceSessionRow" Property="StartUtc" Title='@T["Attendance_Start"]'><Template Context="session">@session.StartUtc.ToLocalTime().ToString("g")</Template></RadzenDataGridColumn>
+                    <RadzenDataGridColumn TItem="AttendanceSessionRow" Property="EndUtc" Title='@T["Attendance_End"]'><Template Context="session">@(session.EndUtc?.ToLocalTime().ToString("g") ?? T["Attendance_Open"].Value)</Template></RadzenDataGridColumn>
+                    <RadzenDataGridColumn TItem="AttendanceSessionRow" Property="Status" Title='@T["Attendance_State"]'><Template Context="session"><span class="admin-status @SessionClass(session.Status)">@session.Status</span><div class="admin-table__secondary">@session.Source@(string.IsNullOrWhiteSpace(session.ExceptionCode) ? string.Empty : $" · {session.ExceptionCode}")</div></Template></RadzenDataGridColumn>
+                </Columns>
+            </RadzenDataGrid>
+        }
+    </section>
+
+    <section class="admin-card admin-card--flush" aria-labelledby="exceptions-heading">
+        <div class="admin-card__header" style="padding: 20px 20px 0;"><div><h2 class="admin-card__title" id="exceptions-heading">@T["Attendance_Exceptions"]</h2><p class="admin-card__subtitle">@T["Attendance_ExceptionsSubtitle"]</p></div><span class="admin-code">@exceptions.Count</span></div>
+        @if (exceptions.Count == 0)
+        {
+            <div class="admin-empty"><RadzenIcon Icon="task_alt" />@T["Attendance_NoExceptions"]</div>
+        }
+        else
+        {
+            <RadzenDataGrid Data="@exceptions" TItem="AttendanceExceptionRow" AllowPaging="true" PageSize="8" AllowSorting="true" Density="Density.Compact" aria-label="Attendance exceptions">
+                <Columns>
+                    <RadzenDataGridColumn TItem="AttendanceExceptionRow" Property="Code" Title='@T["Attendance_Code"]'><Template Context="exception"><div class="admin-table__primary">@exception.Code</div><div class="admin-table__secondary">@exception.Details</div></Template></RadzenDataGridColumn>
+                    <RadzenDataGridColumn TItem="AttendanceExceptionRow" Property="EmployeeLabel" Title='@T["People_Employee"]' />
+                    <RadzenDataGridColumn TItem="AttendanceExceptionRow" Property="CreatedAtUtc" Title='@T["Table_When"]'><Template Context="exception">@exception.CreatedAtUtc.ToLocalTime().ToString("g")</Template></RadzenDataGridColumn>
+                    <RadzenDataGridColumn TItem="AttendanceExceptionRow" Property="IsResolved" Title='@T["Attendance_State"]'><Template Context="exception"><span class="admin-status @(exception.IsResolved ? "admin-status--success" : "admin-status--warning")">@(exception.IsResolved ? T["Attendance_Resolved"] : T["Attendance_ReviewState"])</span></Template></RadzenDataGridColumn>
+                </Columns>
+            </RadzenDataGrid>
+        }
+    </section>
+</div>
+
+<AuthorizeView Policy="@AttendancePolicies.CreateCorrection">
+    <Authorized Context="correctionContext">
+        <section class="admin-card" style="margin-top: 17px;" aria-labelledby="manual-heading">
+            <div class="admin-card__header"><div><h2 class="admin-card__title" id="manual-heading">@T["Attendance_Correction"]</h2><p class="admin-card__subtitle">@T["Attendance_CorrectionSubtitle"]</p></div><span class="admin-status admin-status--warning">@T["Attendance_Audited"]</span></div>
+            <EditForm Model="manualForm" OnValidSubmit="RecordManualAsync">
+                <DataAnnotationsValidator />
+                <div class="admin-form-grid">
+                    <div class="admin-form-field"><label for="manual-site">@T["People_Site"]</label><RadzenDropDown id="manual-site" @bind-Value="manualForm.SiteId" Data="@sites" TextProperty="Name" ValueProperty="Id" Name="ManualSite" /><ValidationMessage For="@(() => manualForm.SiteId)" /></div>
+                    <div class="admin-form-field"><label for="manual-employee">@T["People_Employee"]</label><RadzenDropDown id="manual-employee" @bind-Value="manualForm.EmployeeId" Data="@employees.Where(x => x.IsActive)" TextProperty="DisplayName" ValueProperty="Id" Name="ManualEmployee" /><ValidationMessage For="@(() => manualForm.EmployeeId)" /></div>
+                    <div class="admin-form-field"><label for="manual-action">@T["Attendance_Action"]</label><RadzenDropDown id="manual-action" @bind-Value="manualForm.Action" Data="@actions" Name="ManualAction" /><ValidationMessage For="@(() => manualForm.Action)" /></div>
+                    <div class="admin-form-field"><label for="manual-occurred">@T["Attendance_OccurredAt"]</label><InputDate id="manual-occurred" @bind-Value="manualForm.OccurredAt" class="rz-inputtext" /></div>
+                    <div class="admin-form-field admin-form-field--wide"><label for="manual-reason">@T["Attendance_Reason"]</label><RadzenTextBox id="manual-reason" @bind-Value="manualForm.Reason" Name="ManualReason" Placeholder='@T["Attendance_ReasonPlaceholder"]' /><ValidationMessage For="@(() => manualForm.Reason)" /></div>
+                    <RadzenButton Text='@T["Attendance_Record"]' Icon="edit_calendar" ButtonType="ButtonType.Submit" ButtonStyle="ButtonStyle.Primary" Disabled="@busy" />
+                </div>
+            </EditForm>
+        </section>
+    </Authorized>
+</AuthorizeView>
+
+@code {
+    private IReadOnlyCollection<SiteSummary> sites = [];
+    private IReadOnlyCollection<EmployeeSummary> employees = [];
+    private IReadOnlyCollection<AttendanceSessionRow> sessions = [];
+    private IReadOnlyCollection<AttendanceExceptionRow> exceptions = [];
+    private readonly string[] actions = ["CheckIn", "CheckOut"];
+    private Guid? filterSiteId;
+    private Guid? filterEmployeeId;
+    private bool unresolvedOnly = true;
+    private bool loading = true;
+    private bool busy;
+    private string? message;
+    private bool messageIsError;
+    private ManualForm manualForm = new();
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        loading = true;
+        try
+        {
+            sites = await SiteManagement.ListSitesAsync(false, CancellationToken.None);
+            employees = await PeopleService.SearchEmployeesAsync(null, false, 500, CancellationToken.None);
+            manualForm.SiteId = manualForm.SiteId == Guid.Empty ? sites.FirstOrDefault()?.Id ?? Guid.Empty : manualForm.SiteId;
+            manualForm.EmployeeId = manualForm.EmployeeId == Guid.Empty ? employees.FirstOrDefault(x => x.IsActive)?.Id ?? Guid.Empty : manualForm.EmployeeId;
+            await LoadDataAsync();
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            SetMessage(T["Attendance_ErrorLoad"].Value, true);
+        }
+        finally
+        {
+            loading = false;
+        }
+    }
+
+    private async Task LoadDataAsync()
+    {
+        sessions = await AdminQueries.ListSessionsAsync(filterSiteId, filterEmployeeId, 200, CancellationToken.None);
+        exceptions = await AdminQueries.ListExceptionsAsync(filterSiteId, unresolvedOnly, 200, CancellationToken.None);
+    }
+
+    private async Task RecordManualAsync()
+    {
+        await RunBusyAsync(async () =>
+        {
+            var request = new ManualAttendanceEntryRequest(Guid.NewGuid(), manualForm.EmployeeId, manualForm.SiteId, manualForm.Action, new DateTimeOffset(manualForm.OccurredAt, TimeZoneInfo.Local.GetUtcOffset(manualForm.OccurredAt)), manualForm.Reason);
+            var response = await ManualAttendance.RecordAsync(request, await ActorAsync(), CancellationToken.None);
+            if (!response.Accepted && !response.Duplicate)
+            {
+                SetMessage(T["Attendance_Rejected", response.ReasonCode ?? "validation_failed"].Value, true);
+                return;
+            }
+
+            manualForm.Reason = string.Empty;
+            await LoadDataAsync();
+            SetMessage(response.Duplicate ? T["Attendance_AlreadyRecorded"].Value : T["Attendance_Recorded"].Value, false);
+        });
+    }
+
+    private async Task ReconcileAsync()
+    {
+        await RunBusyAsync(async () =>
+        {
+            var count = await ProjectionReconciler.ProcessPendingAsync(100, CancellationToken.None);
+            await LoadDataAsync();
+            SetMessage(T["Attendance_Reconciled", count].Value, false);
+        });
+    }
+
+    private async Task RunBusyAsync(Func<Task> operation)
+    {
+        busy = true;
+        try { await operation(); }
+        catch (Exception exception) when (exception is not OperationCanceledException) { SetMessage(T["Attendance_ErrorRecord"].Value, true); }
+        finally { busy = false; }
+    }
+
+    private async Task<string> ActorAsync()
+    {
+        var state = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+        return state.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value ?? state.User.Identity?.Name ?? "admin-ui";
+    }
+
+    private void SetMessage(string value, bool isError) { message = value; messageIsError = isError; }
+
+    private static string SessionClass(string status) => status switch
+    {
+        "Completed" => "admin-status--success",
+        "Exception" => "admin-status--danger",
+        _ => "admin-status--warning"
+    };
+
+    private sealed class ManualForm
+    {
+        [Required] public Guid EmployeeId { get; set; }
+        [Required] public Guid SiteId { get; set; }
+        [Required] public string Action { get; set; } = "CheckIn";
+        public DateTime OccurredAt { get; set; } = DateTime.Now;
+        [Required, StringLength(1000)] public string Reason { get; set; } = string.Empty;
+    }
+}

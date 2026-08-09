@@ -1,133 +1,98 @@
 # Kiosk PWA design
 
-**State:** Target design; PWA shell implemented
+**State:** Touch-first implementation present; kiosk Playwright smoke QA passed; browser security/accessibility validation pending
+**Last reviewed:** 2026-08-10
 
 ## 1. Purpose
 
-`Attendance.Kiosk` is a touch-first Blazor WebAssembly PWA that displays immediate scan feedback and device health. It continues to launch after installation when the central server is unavailable. It communicates primarily with the local reader service; it does not own authoritative pending events.
+`Attendance.Kiosk` is a Blazor WebAssembly PWA for a public check-in station. It renders immediate local-versus-central status and talks to the loopback reader service. The reader service—not browser storage—is the authoritative offline queue.
 
-## 2. Design priorities
+## 2. Current implementation
 
-1. Scan feedback dominates the screen.
-2. Local durability status is never confused with central synchronization.
-3. The normal employee path requires no interaction beyond presenting a card.
-4. Offline behavior is first-class, not an error modal.
-5. Recovery steps are understandable to a nontechnical operator.
-6. Personal information shown at a public kiosk is minimized.
+- `wwwroot/manifest.webmanifest` and published service-worker assets make the app installable and cacheable for offline launch.
+- `Home.razor` is a compact Radzen-based touch surface with a card-tap hero, status strip, feedback card, manual-entry panel, roster sync/status controls, privacy-masked names, live announcements, and blocking states.
+- `KioskSession` models startup/discovery/ready/degraded/unavailable/upgrade states, polls status every configured interval (default ten seconds), listens to SignalR with automatic reconnect, deduplicates event IDs, and resets scan feedback after seven seconds.
+- `ReaderServiceClient` calls the reader service at `Kiosk:ReaderServiceUrl` (default `http://127.0.0.1:47621/`) for status, roster, roster-sync, and manual-entry operations and connects to `/hubs/card-events`.
+- `Kiosk:TestMode=true` selects an in-memory `TestReaderServiceClient` with sample employees and simulated synchronized outcomes. It is a UI test seam and does not exercise the Windows worker.
+- The current Playwright smoke run passed at 1024x768 and 375x812 with locale switching/persistence (`en`, `zh-TW`, `ja-JP`), manual roster search/check-in, simulated card, roster sync, privacy masking, ARIA live feedback, dialog semantics/focus, and zero console errors. The run also validated the localized rerender/live-announcement path after the Radzen service-registration and stale CSS-reference fixes.
 
 ## 3. Screen states
 
-### Starting
+### Starting/discovering
 
-- Loading cached application.
-- Locating reader service.
-- Negotiating protocol and pairing.
-- Loading local status/roster version.
+The app loads its cached assets, requests `/api/v1/reader/status`, loads the active local roster, and starts the SignalR listener. A protocol version newer than `Kiosk:SupportedProtocolVersion` enters `UpgradeRequired`.
 
-### Ready
+### Ready/degraded
 
-- Large “Tap card” prompt.
-- Reader connected indicator.
-- Central online/offline indicator.
-- Pending count/oldest age shown unobtrusively to operator.
+The primary action is “Tap your card.” The status strip separately reports reader, central, queue, and roster. A central outage or stale roster is `Degraded` while local reader/storage remain usable.
 
-### Processing
+### Processing and feedback
 
-- Brief noncommittal scan animation/message.
-- Must not claim recorded until SQLite commit response/event arrives.
+The kiosk shows “Saving your attendance” while the reader commits. A `CardPresentedMessage` is accepted as recorded only when `IsStoredLocally=true`; local feedback distinguishes synchronized from saved/waiting-for-network. Unknown cards, rejected/conflict/failure outcomes use words, icons, and safe messages without exposing the full identifier.
 
-### Locally recorded / synchronized
+### Manual entry
 
-- Employee display name or privacy-approved identifier.
-- Local occurrence time.
-- Explicit “Saved on this kiosk” and either “Synchronized” or “Waiting for network.”
-- Auto-return to Ready after an accessible configurable interval.
+The operator can open “Manual entry,” search active cached roster assignments by name/team/card, select an employee, and choose Check in or Check out. The reader service writes a durable manual queue row before returning local success; central upload is separate and may remain pending.
 
-### Unknown/rejected/conflict
+### Blocking states
 
-- Safe, nontechnical headline.
-- Whether the scan was still saved locally.
-- Operator action or reference code.
-- Never display full card identifier.
-
-### Service/reader/storage unavailable
-
-- Full-screen blocking state when scans cannot be durably stored.
-- Distinguish browser-to-service, reader, and storage faults.
-- Provide retry and approved support instructions.
+Service unavailable, reader unavailable, storage unavailable, and protocol mismatch show a blocking retry state outside test mode. The kiosk does not claim a scan was saved when the service cannot confirm durable storage.
 
 ## 4. Local connection lifecycle
 
 ```mermaid
 stateDiagram-v2
     [*] --> Discovering
-    Discovering --> Pairing: Service reachable
-    Pairing --> Ready: Compatible and authorized
-    Ready --> Degraded: Central offline or roster stale
-    Degraded --> Ready: Recovered
-    Ready --> Disconnected: Service lost
-    Degraded --> Disconnected: Service lost
-    Disconnected --> Discovering: Retry
-    Pairing --> UpgradeRequired: Protocol incompatible
+    Discovering --> Ready: service/storage/reader compatible
+    Discovering --> Degraded: central offline or roster stale
+    Discovering --> ServiceUnavailable: loopback failure
+    Discovering --> StorageUnavailable: SQLite not ready
+    Discovering --> ReaderUnavailable: adapter disconnected
+    Discovering --> UpgradeRequired: protocol too new
+    Ready --> Degraded: central offline or roster stale
+    Degraded --> Ready: status recovers
+    Ready --> Disconnected: SignalR/service lost
+    Degraded --> Disconnected: SignalR/service lost
+    Disconnected --> Discovering: refresh/reconnect
 ```
 
-The kiosk requests a status snapshot after every reconnect before accepting streamed events. Sequence/local event IDs prevent duplicate visual notifications.
+The status poll and SignalR reconnect callback refresh status and roster. Event IDs are de-duplicated in the current circuit; reconnect history/recent-outcome replay is not implemented.
 
 ## 5. Offline storage boundary
 
-The PWA service worker caches application assets. Browser storage may retain UI preferences, pairing metadata where safe, and recent non-authoritative presentation state. It must not be the only copy of a recorded scan or terminal credential.
-
-Service-worker updates need an explicit user-safe activation strategy. Do not activate a breaking kiosk version while the local service is incompatible.
+The service worker caches application assets only. The current kiosk does not use IndexedDB for scans, roster authority, or terminal credentials. All recorded scan/manual durability and retry state belong to reader SQLite; refreshing/restarting the browser cannot remove those rows. A browser restart can lose transient feedback and the in-memory event-ID set, so the local service must eventually provide a safe recent-outcome/replay surface if reconnect UX requires it.
 
 ## 6. Loopback protocol
 
-Current reader endpoints:
+Current reader calls:
 
-- `GET /health/live`
-- `GET /api/v1/reader/status`
-- SignalR `/hubs/card-events`
+| Method/path | Purpose |
+| --- | --- |
+| `GET /health/live` | Host liveness |
+| `GET /api/v1/reader/status` | Reader/storage/queue/central/roster snapshot |
+| `GET /api/v1/reader/roster?search=&limit=` | Active local roster search |
+| `POST /api/v1/reader/roster/sync` | Request a roster refresh |
+| `POST /api/v1/reader/manual-attendance` | Queue manual check-in/out (alias `/manual-entry`) |
+| `GET /hubs/card-events` | SignalR `cardPresented` stream |
 
-Target additions:
+`POST /api/v1/reader/test/cards` exists only when worker `CardReader:Mode=Test`; it is not called by the production kiosk. CORS and reader middleware allow only exact configured origins/hosts. Pairing currently consists of an optional static `X-Reader-Pairing-Token` required on `/api/v1/reader` and SignalR paths; the current kiosk HTTP and SignalR clients do not send that header, so enabling it requires a client update. Loopback HTTPS, short-lived pairing/session authorization, and event audience restriction are release blockers.
 
-- Protocol/version capabilities.
-- Pairing start/complete/session refresh.
-- Rich readiness and queue/roster status.
-- Current/recent locally recorded outcomes for reconnect recovery.
-- Read-only card-event stream for paired clients.
+## 7. Privacy and accessibility
 
-All calls use approved loopback HTTPS and pairing authorization before production. Allowed origins are exact configuration values, not wildcards.
+- Card-event success uses first name plus last initial via `PrivacyMaskFor`; the reader message carries a masked card identifier.
+- Feedback clears after seven seconds and is announced through an ARIA live region.
+- Status is expressed by text/icon and color; controls have labels, visible focus, keyboard handlers, and large touch targets.
+- Public screens do not expose attendance history or full card IDs.
+- WCAG 2.2 AA browser/assistive-technology review, reduced-motion verification, and managed kiosk policy validation have not yet run.
 
-## 7. Privacy
+`KioskLocalizer` and the language picker cover English (`en`), Traditional Chinese (`zh-TW`), Japanese (`ja-JP`), browser-language fallback, and a user-selectable `localStorage` preference. Playwright verified `en`/`zh-TW`/`ja-JP` switching and persistence at both target viewports, plus localized rerender and live announcements. The home/status surface is localized, while `ScanFeedback` and `ManualEntryPanel` still contain hard-coded English strings. Browser-default fallback, full translation/text-fit coverage, offline/reconnect behavior, authenticated admin browser/axe/screen-reader review, real reader hardware, and loopback HTTPS remain unverified.
 
-- Default success display uses first name plus last initial or organization-approved equivalent.
-- Clear personal results quickly.
-- Unknown-card state masks identifier.
-- No attendance history or administrative detail is available without authenticated admin navigation outside the kiosk surface.
-- Avoid browser analytics containing employee/card data.
+## 8. Current gaps and required scenarios
 
-## 8. Accessibility and physical UX
-
-- Large type and touch targets suitable for standing use.
-- High contrast and reduced-motion support.
-- Success/failure conveyed by words, icon, and optional sound—not color alone.
-- Announce scan result using an ARIA live region without repeating rapidly.
-- Provide visible focus and full keyboard operation for operator controls.
-- Audio/haptic feedback is optional/configurable and never the sole signal.
-
-## 9. Current implementation delta
-
-Implemented: standalone net10.0 PWA template, asset service worker, manifest, shared contract reference. Not implemented: kiosk design screens, local HTTP/SignalR client, pairing, protocol compatibility, roster usage, IndexedDB preferences/state, update strategy, privacy clearing, diagnostics, accessibility/browser tests.
-
-## 10. Required browser scenarios
-
-- First install online, subsequent launch offline.
-- Service unavailable at startup, then starts.
-- Reader disconnect/reconnect.
-- Central disconnect before/during/after scan.
-- Browser refresh immediately after local commit.
-- Duplicate event notification after reconnect.
-- Stale/expired roster.
-- Kiosk/service protocol mismatch.
-- Service-worker update with compatible and incompatible local service.
-- Allowed versus malicious origin.
-- Keyboard/screen reader/zoom/reduced motion.
+- First install/refresh while central or reader is unavailable, then recovery.
+- Reader disconnect/reconnect, central disconnect during a local commit, duplicate SignalR delivery, and protocol mismatch.
+- Browser restart immediately after local commit; no pending event may be lost.
+- Roster stale/expired/empty, unknown card, local storage failure, and manual-entry validation.
+- Malicious origin/unauthorized loopback and SignalR client tests.
+- Playwright/axe keyboard, screen reader, contrast, zoom, reduced-motion, and real-device touch tests.
+- Service-worker update activation/rollback compatible with reader protocol.

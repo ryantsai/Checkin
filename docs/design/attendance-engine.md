@@ -1,10 +1,12 @@
 # Attendance derivation design
 
-**State:** Draft; not implemented
+**State:** Deterministic projection, policy activation, correction workflow, and durable reconciliation implemented; business-rule qualification remains
 
 ## 1. Purpose
 
 The attendance engine converts immutable raw scans plus append-only adjustments into human-readable attendance sessions and exceptions. It is a deterministic central projection, not part of the reader service.
+
+The MVP uses an automatic toggle policy for card presentations (open a session when none exists, complete the open session on the next eligible observation), plus explicit check-in/check-out manual entries. Versioned policy candidates can be created as drafts and activated once; activated versions are immutable and activation retires the prior site version. Unknown cards, inactive employees, site mismatches, duplicate-window observations, missing check-ins, and out-of-order actions are recorded as exceptions. Projection work is queued separately from immutable scans and is processed by a hosted lease/retry worker as well as the reconciliation endpoint.
 
 ## 2. Inputs
 
@@ -34,7 +36,7 @@ Tie-break equal occurrence timestamps using stable terminal/event ordering. Devi
 
 ## 5. Processing model
 
-MVP can update projections in-process after successful ingestion while retaining a rebuild command/job. If calculation becomes durable/high-volume, move to an explicit out-of-process work queue rather than relying only on a fire-and-forget hosted task.
+Central ingestion may derive immediately after commit, while `AttendanceProjectionBackgroundService` durably polls queued/failed work. Each item is leased with an expiry, attempts are recorded, transient failures receive capped exponential backoff, and cancellation releases the lease. The worker is a bounded hosted processor rather than a fire-and-forget task.
 
 Projection transaction boundaries should prevent partially updated employee/day results. Store enough provenance to rebuild and compare.
 
@@ -85,15 +87,15 @@ Payroll rules are out of scope for MVP.
 
 ## 9. Rebuild and reconciliation
 
-Provide a controlled rebuild by employee/site/date range that:
+`IAttendanceProjectionRebuilder` provides a controlled rebuild by employee/site/date range or projection key that:
 
 1. Reads a stable input set.
 2. Calculates new projection version.
 3. Compares with current projection.
 4. Writes/supersedes transactionally.
-5. Emits audit/metrics for changed outcomes.
+5. Emits audit/metrics for changed outcomes while leaving raw scans, manual entries, and audit evidence append-only.
 
-Regular reconciliation should detect raw events without projections, projection provenance gaps, and inconsistent policy versions.
+Regular reconciliation detects raw events without projections, projection provenance gaps, and inconsistent policy versions. Rebuild ordering is deterministic by occurrence time, terminal ID/sequence, and event ID; `TimeProvider` is used only for metadata.
 
 ## 10. Golden test suite
 

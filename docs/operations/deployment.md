@@ -1,45 +1,41 @@
 # Deployment guide
 
-**State:** Target procedure; not yet production validated
+**State:** Target procedure; not production validated
+**Last reviewed:** 2026-08-10
 
 ## 1. Release artifacts
 
-Produce immutable versioned artifacts:
+An approved release should produce immutable, checksummed artifacts:
 
-- Central server publish package.
-- Identity and attendance idempotent SQL migration scripts.
-- Kiosk PWA assets/version manifest (served from approved web origin).
-- Self-contained reader-service publish directory.
-- Signed NSIS installer.
-- Checksums/software bill of materials and release notes.
+- central server publish package;
+- `database/sql/identity.sql` and `database/sql/attendance.sql` idempotent scripts for the two EF histories;
+- kiosk PWA assets/service-worker manifest from the same protocol-compatible build;
+- self-contained `win-x64` reader publish directory;
+- signed NSIS installer, SBOM, checksums, and release notes.
 
-Do not build production artifacts interactively on a target server.
+The checked-in scripts include the current central migrations (`InitialAttendanceSchema`, `CentralAttendanceMvp`, `ProjectionWorkQueue`) and Identity employee-link migration. They have not been applied to a production SQL Server edition in this review.
 
 ## 2. Central IIS deployment
 
 ### Prerequisites
 
-- Supported Windows Server and IIS.
-- .NET 10 Hosting Bundle.
-- HTTPS certificate and DNS binding.
-- Selected supported SQL Server and database backup plan.
-- Least-privilege IIS application-pool identity and SQL access.
-- Persistent data-protection key directory with appropriate ACL.
+- Supported Windows Server/IIS and .NET 10 Hosting Bundle.
+- Approved SQL Server version/backup plan and least-privilege application-pool identity.
+- DNS/HTTPS certificate, host allowlist, persistent ACL-protected data-protection keys, and protected connection/terminal configuration.
+- Staging artifact checksums and migration review.
 
 ### Recommended order
 
-1. Back up database and current application/configuration.
-2. Put application in maintenance/drain state as required.
-3. Apply reviewed Identity SQL migration script.
-4. Apply reviewed attendance SQL migration script.
-5. Deploy central publish package and environment configuration/secrets.
-6. Verify IIS identity ACLs, data-protection keys, HTTPS, host filtering, and connection.
-7. Start/warm application.
-8. Verify liveness, readiness, login, authorization, and a non-destructive query.
-9. Run synchronization compatibility smoke tests with a test terminal.
-10. End maintenance and monitor errors/latency.
+1. Back up the database and current app/configuration; record both migration histories.
+2. Enter maintenance/drain mode as required.
+3. Apply reviewed `identity.sql`, then `attendance.sql` (or an approved expand/contract order).
+4. Deploy the central publish package and environment-specific protected configuration.
+5. Verify IIS identity ACLs, data-protection keys, HTTPS/host filtering, SQL connection, and log sink.
+6. Start/warm the app; verify `/health/live`, login, policy authorization, and non-destructive queries.
+7. Run synchronization compatibility smoke tests with a non-production enrolled terminal.
+8. End maintenance and monitor errors/latency/backlog.
 
-Central application startup must not automatically migrate production SQL Server.
+Central startup must not automatically migrate production SQL Server. The checked-in app currently exposes liveness only; SQL readiness and full telemetry need staging validation.
 
 ### Publish example
 
@@ -49,7 +45,7 @@ dotnet publish src/Attendance.Server/Attendance.Server.csproj `
   -o artifacts/server/publish
 ```
 
-IIS automation, `web.config` hardening, app-pool settings, and rollback scripts remain to be implemented.
+IIS automation, web.config hardening, app-pool settings, migration checksum recording, and rollback scripts remain to be implemented.
 
 ## 3. Reader service deployment
 
@@ -71,58 +67,40 @@ From `installer` with NSIS installed:
 makensis Attendance.Reader.Worker.nsi
 ```
 
-The current script installs `AttendanceCardReader` as automatic LocalSystem under Program Files. Before production it must add:
+The current script installs service key `AttendanceCardReader` as automatic LocalSystem under Program Files, starts it, and removes only that Program Files tree on uninstall. It does not yet configure per-terminal IDs/credentials, protected config, restrictive ACLs, recovery actions, signing, loopback HTTPS, upgrade/repair safety, or rollback. The checked-in appsettings use placeholder IDs and `CardReader:Mode=Test`; they are not deployable production settings.
 
-- Code-signature verification.
-- Restrictive program-data/config/key ACLs.
-- Upgrade/repair detection and safe service stop/start.
-- Preservation/backup of SQLite and pending events.
-- Loopback HTTPS certificate/trust setup.
-- Service recovery settings and event/log source.
-- Rollback behavior and installer logs.
-- Configuration/enrollment workflow.
+### Post-install verification (staging only)
 
-### Post-install verification
-
-- Service identity/start mode/recovery correct.
-- Binary signature valid.
-- Listener bound only to loopback.
-- SQLite path/ACL/schema healthy.
-- Reader discovered.
-- Terminal enrolled and site assigned.
-- Kiosk paired and protocol compatible.
-- Test scan commits locally and synchronizes.
+- Service identity/start/recovery and binary signature are correct.
+- ProgramData SQLite path/ACL/schema are healthy and existing pending rows survive upgrade.
+- Listener binds only to loopback and exact kiosk origin/pairing controls work.
+- A qualified reader is discovered; if test mode is intentional, exercise a simulated card and confirm queue/publisher only.
+- Terminal is enrolled with an individual credential and site assignment.
+- Kiosk protocol/origin/certificate pairing is compatible.
+- Test scan/manual entry commits locally and synchronizes; repeated delivery yields duplicate, not a second raw event.
 
 ## 4. Kiosk deployment
 
-- Serve PWA over HTTPS from the approved origin.
-- Install through managed browser policy/manual approved flow.
-- Pin/test managed Edge/Chrome policy for service workers, private-network/loopback access, and certificates.
-- Coordinate kiosk and reader protocol versions.
-- Define cache update activation and rollback.
-- Configure kiosk launch/autostart/fullscreen separately from business application code as appropriate.
+- Serve the PWA from an approved HTTPS origin; development launch uses `https://localhost:7059`/`http://localhost:5133`.
+- Install through managed browser policy and validate service-worker cache activation/rollback.
+- Configure reader `LocalApi:AllowedOrigins`, loopback HTTPS/certificate trust, pairing/session, and protocol version together.
+- Pin/test managed Edge/Chrome private-network/loopback behavior; do not rely on CORS as authentication.
+- Configure kiosk fullscreen/autostart outside application code as appropriate.
 
 ## 5. Database release process
 
-- Generate scripts from committed migrations using the local `dotnet-ef` manifest.
-- Review for locks, data conversion, defaults, index cost, and rollback/forward-fix.
-- Test from empty database and a production-like prior-version backup.
-- Apply both contexts in a documented order.
-- Record applied artifact/version/checksum.
-- Favor expand/migrate/contract changes for reader/server compatibility windows.
+- Generate/review scripts from committed migrations using the repository `dotnet-ef` tool manifest; do not hand-edit snapshots or scripts without regeneration evidence.
+- Test empty database and a production-like prior-version backup, including reader backlog fixtures and migration locks/conversion/index cost.
+- Apply both contexts in an explicit documented order and record artifact/version/checksum.
+- Prefer expand/migrate/contract changes while older readers remain in the supported upgrade window.
 
 ## 6. Rollback
 
-Application rollback is allowed only if the previous version is compatible with the applied schema and reader contracts. Prefer forward-fix for destructive schema changes. Reader rollback must preserve SQLite and understand the current schema; never downgrade by deleting the database.
+Application rollback is allowed only when the prior binary is compatible with the applied schema and synchronization contracts. Prefer forward-fix for destructive schema changes. Reader rollback must preserve ProgramData SQLite and understand the current migration; never downgrade by deleting or recreating the database.
 
 ## 7. Production readiness checklist
 
-- All production-blocking open decisions closed.
-- Supported version matrix published.
-- Secrets/data-protection/terminal credential storage approved.
-- Backups and restore drill complete.
-- Monitoring/alerts and support ownership active.
-- Vulnerability and security testing complete.
-- Capacity/soak and offline backlog tests meet targets.
-- Installer and IIS deployment rehearsed on clean VMs.
-- Rollback/forward-fix paths verified.
+- Hardware, SQL Server, attendance policy, duplicate rules, terminal enrollment, loopback TLS, secret store, logging/retention, and installer update decisions closed.
+- Build/test/format/vulnerability, API/browser/hardware/accessibility, migration upgrade, backup/restore, capacity/soak, and security tests pass.
+- Staging IIS and NSIS deployment rehearsed on clean VMs with signed artifacts.
+- Monitoring/alerts/support ownership active; rollback/forward-fix and queued-event preservation verified.

@@ -1,0 +1,276 @@
+@page "/sites"
+@page "/terminals"
+@using System.ComponentModel.DataAnnotations
+@using Attendance.Application.Authorization
+@using Attendance.Application.Sites
+@using Attendance.Application.Terminals
+@using Microsoft.AspNetCore.Authorization
+
+@attribute [Authorize(Policy = AttendancePolicies.ViewAttendance)]
+
+@inject ISiteManagementService SiteManagement
+@inject ITerminalManagementService TerminalManagement
+@inject IAdminQueryService AdminQueries
+@inject AuthenticationStateProvider AuthenticationStateProvider
+@inject Attendance.Server.Features.Admin.Localization.AdminText T
+
+<PageTitle>@T["Page_Sites_Title"] · Checkin</PageTitle>
+
+<div class="admin-page-heading">
+    <div>
+        <div class="admin-kicker">@T["Page_Sites_Kicker"]</div>
+        <h1>@T["Page_Sites_Title"]</h1>
+        <p>@T["Page_Sites_Description"]</p>
+    </div>
+    <RadzenButton Text='@T["Action_Refresh"]' Icon="refresh" ButtonStyle="ButtonStyle.Light" Click="LoadAsync" Disabled="@loading" />
+</div>
+
+@if (!string.IsNullOrWhiteSpace(message))
+{
+    <div class="admin-alert @(messageIsError ? "admin-alert--error" : "admin-alert--success")" role="status">
+        <RadzenIcon Icon="@(messageIsError ? "error_outline" : "check_circle")" /><span>@message</span>
+    </div>
+}
+@if (!string.IsNullOrWhiteSpace(issuedCredential))
+{
+    <div class="admin-alert admin-alert--warning" role="alert">
+        <RadzenIcon Icon="key" />
+        <div><strong>@T["Sites_CredentialOnce"]</strong> @T["Sites_SaveCredential"]<div style="margin-top: 6px;"><code class="admin-code">@issuedCredential</code></div></div>
+        <RadzenButton Text='@T["Sites_Dismiss"]' ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small" Click="@(() => issuedCredential = null)" />
+    </div>
+}
+
+<div class="admin-grid admin-grid--split">
+    <section class="admin-card admin-card--flush" aria-labelledby="sites-heading">
+        <div class="admin-card__header" style="padding: 20px 20px 0;">
+        <div><h2 class="admin-card__title" id="sites-heading">@T["Sites_Title"]</h2><p class="admin-card__subtitle">@T["Sites_Subtitle"]</p></div>
+        </div>
+        @if (loading)
+        {
+            <div class="admin-empty"><RadzenProgressBar Value="100" ShowValue="false" Mode="ProgressBarMode.Indeterminate" /></div>
+        }
+        else if (sites.Count == 0)
+        {
+            <div class="admin-empty"><RadzenIcon Icon="domain_disabled" />@T["Sites_Empty"]</div>
+        }
+        else
+        {
+            <RadzenDataGrid Data="@sites" TItem="SiteSummary" AllowPaging="true" PageSize="8" AllowSorting="true" Density="Density.Compact" aria-label="Attendance sites">
+                <Columns>
+                    <RadzenDataGridColumn TItem="SiteSummary" Property="Name" Title='@T["Sites_Site"]'><Template Context="site"><div class="admin-table__primary">@site.Name</div><div class="admin-table__secondary">@site.TimeZoneId</div></Template></RadzenDataGridColumn>
+                    <RadzenDataGridColumn TItem="SiteSummary" Property="IsActive" Title='@T["Sites_Status"]'><Template Context="site"><span class="admin-status @(site.IsActive ? "admin-status--success" : "admin-status--muted")">@(site.IsActive ? T["Sites_Active"] : T["Sites_Inactive"])</span></Template></RadzenDataGridColumn>
+                </Columns>
+            </RadzenDataGrid>
+        }
+    </section>
+
+    <AuthorizeView Policy="@AttendancePolicies.ManageSites">
+        <Authorized Context="manageSitesContext">
+            <section class="admin-card" aria-labelledby="new-site-heading">
+                <div class="admin-card__header"><div><h2 class="admin-card__title" id="new-site-heading">@T["Sites_Add"]</h2><p class="admin-card__subtitle">@T["Sites_AddSubtitle"]</p></div></div>
+                <EditForm Model="siteForm" OnValidSubmit="CreateSiteAsync">
+                    <DataAnnotationsValidator />
+                    <div class="admin-form-field"><label for="site-name">@T["Sites_Name"]</label><RadzenTextBox id="site-name" @bind-Value="siteForm.Name" Name="SiteName" /><ValidationMessage For="@(() => siteForm.Name)" /></div>
+                    <div class="admin-form-field" style="margin-top: 12px;"><label for="site-timezone">@T["Sites_TimeZone"]</label><RadzenDropDown id="site-timezone" @bind-Value="siteForm.TimeZoneId" Data="@timeZones" Name="SiteTimeZone" /><ValidationMessage For="@(() => siteForm.TimeZoneId)" /></div>
+                    <RadzenButton Text='@T["Sites_Create"]' Icon="add_business" ButtonType="ButtonType.Submit" ButtonStyle="ButtonStyle.Primary" Style="margin-top: 15px;" Disabled="@saving" />
+                </EditForm>
+            </section>
+        </Authorized>
+    </AuthorizeView>
+</div>
+
+<section class="admin-card admin-card--flush" style="margin-top: 17px;" aria-labelledby="terminals-heading">
+    <div class="admin-card__header" style="padding: 20px 20px 0;">
+        <div><h2 class="admin-card__title" id="terminals-heading">@T["Sites_Terminals"]</h2><p class="admin-card__subtitle">@T["Sites_TerminalsSubtitle"]</p></div>
+        <span class="admin-code">@T["Sites_TerminalCount", terminals.Count]</span>
+    </div>
+    @if (terminals.Count == 0)
+    {
+        <div class="admin-empty"><RadzenIcon Icon="sensors_off" />@T["Sites_NoTerminals"]</div>
+    }
+    else
+    {
+        <RadzenDataGrid Data="@terminals" TItem="AdminTerminalRow" AllowPaging="true" PageSize="10" AllowSorting="true" Density="Density.Compact" aria-label="Reader terminals">
+            <Columns>
+                <RadzenDataGridColumn TItem="AdminTerminalRow" Property="Name" Title='@T["Sites_Terminal"]'><Template Context="terminal"><div class="admin-table__primary">@terminal.Name</div><div class="admin-table__secondary">@terminal.SiteName</div></Template></RadzenDataGridColumn>
+                <RadzenDataGridColumn TItem="AdminTerminalRow" Property="Presence" Title='@T["Sites_Heartbeat"]'><Template Context="terminal"><span class="admin-status @PresenceClass(terminal.Presence)">@PresenceText(terminal.Presence)</span><div class="admin-table__secondary">@(terminal.LastSeenAtUtc?.ToLocalTime().ToString("g") ?? T["Status_NeverSeen"].Value)</div></Template></RadzenDataGridColumn>
+                <RadzenDataGridColumn TItem="AdminTerminalRow" Property="CredentialActive" Title='@T["Sites_Credential"]'><Template Context="terminal"><span class="admin-status @(terminal.CredentialActive ? "admin-status--success" : "admin-status--danger")">@(terminal.CredentialActive ? T["Sites_Active"] : T["Sites_Revoked"])</span></Template></RadzenDataGridColumn>
+                <RadzenDataGridColumn TItem="AdminTerminalRow" Property="LastAcceptedSequence" Title='@T["Sites_Queue"]'><Template Context="terminal"><span class="admin-mono">#@terminal.LastAcceptedSequence</span></Template></RadzenDataGridColumn>
+                <RadzenDataGridColumn TItem="AdminTerminalRow" Title='@T["Sites_Actions"]'><Template Context="terminal">
+                    <AuthorizeView Policy="@AttendancePolicies.ManageSites">
+                        <Authorized Context="terminalManageContext">
+                            <div class="admin-inline">
+                                <RadzenButton Text='@CredentialActionText(terminal.CredentialActive)' Icon="key" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small" Click="@(() => IssueCredentialAsync(terminal.Id))" Disabled="@saving" />
+                                @if (terminal.CredentialActive)
+                                {
+                                    @if (confirmingRevoke == terminal.Id)
+                                    {
+                                        <RadzenButton Text='@T["Sites_ConfirmRevoke"]' Icon="warning" ButtonStyle="ButtonStyle.Danger" Size="ButtonSize.Small" Click="@(() => RevokeCredentialAsync(terminal.Id))" Disabled="@saving" />
+                                        <RadzenButton Text='@T["Sites_Cancel"]' ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small" Click="@(() => confirmingRevoke = Guid.Empty)" />
+                                    }
+                                    else
+                                    {
+                                        <RadzenButton Text='@T["Sites_Revoke"]' Icon="block" ButtonStyle="ButtonStyle.Danger" Size="ButtonSize.Small" Click="@(() => confirmingRevoke = terminal.Id)" />
+                                    }
+                                }
+                            </div>
+                        </Authorized>
+                    </AuthorizeView>
+                </Template></RadzenDataGridColumn>
+            </Columns>
+        </RadzenDataGrid>
+    }
+</section>
+
+<AuthorizeView Policy="@AttendancePolicies.ManageSites">
+    <Authorized Context="terminalRegisterContext">
+        <section class="admin-card" style="margin-top: 17px;" aria-labelledby="register-terminal-heading">
+            <div class="admin-card__header"><div><h2 class="admin-card__title" id="register-terminal-heading">@T["Sites_Register"]</h2><p class="admin-card__subtitle">@T["Sites_RegisterSubtitle"]</p></div></div>
+            <EditForm Model="terminalForm" OnValidSubmit="RegisterTerminalAsync">
+                <DataAnnotationsValidator />
+                <div class="admin-form-grid">
+                <div class="admin-form-field"><label for="terminal-site">@T["Sites_Site"]</label><RadzenDropDown id="terminal-site" @bind-Value="terminalForm.SiteId" Data="@sites" TextProperty="Name" ValueProperty="Id" Name="TerminalSite" /><ValidationMessage For="@(() => terminalForm.SiteId)" /></div>
+                <div class="admin-form-field admin-form-field--wide"><label for="terminal-name">@T["Sites_TerminalName"]</label><RadzenTextBox id="terminal-name" @bind-Value="terminalForm.Name" Name="TerminalName" Placeholder='@T["Sites_TerminalPlaceholder"]' /><ValidationMessage For="@(() => terminalForm.Name)" /></div>
+                <RadzenButton Text='@T["Sites_Register"]' Icon="sensors" ButtonType="ButtonType.Submit" ButtonStyle="ButtonStyle.Primary" Disabled="@saving" />
+                </div>
+            </EditForm>
+        </section>
+    </Authorized>
+</AuthorizeView>
+
+@code {
+    private IReadOnlyCollection<SiteSummary> sites = [];
+    private IReadOnlyCollection<AdminTerminalRow> terminals = [];
+    private bool loading = true;
+    private bool saving;
+    private bool messageIsError;
+    private string? message;
+    private string? issuedCredential;
+    private Guid confirmingRevoke;
+    private SiteForm siteForm = new();
+    private TerminalForm terminalForm = new();
+    private readonly string[] timeZones = ["Asia/Taipei", "UTC", "Asia/Singapore", "America/Los_Angeles", "America/New_York", "Europe/London"];
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        loading = true;
+        try
+        {
+            sites = await SiteManagement.ListSitesAsync(false, CancellationToken.None);
+            if (terminalForm.SiteId == Guid.Empty)
+            {
+                terminalForm.SiteId = sites.FirstOrDefault()?.Id ?? Guid.Empty;
+            }
+            terminals = await AdminQueries.ListTerminalsAsync(CancellationToken.None);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            SetMessage(T["Sites_ErrorLoad"].Value, true);
+        }
+        finally
+        {
+            loading = false;
+        }
+    }
+
+    private async Task CreateSiteAsync()
+    {
+        await RunSaveAsync(async () =>
+        {
+            await SiteManagement.CreateSiteAsync(siteForm.Name, siteForm.TimeZoneId, await ActorAsync(), CancellationToken.None);
+            siteForm = new();
+            await LoadAsync();
+            SetMessage(T["Sites_Created"].Value, false);
+        });
+    }
+
+    private async Task RegisterTerminalAsync()
+    {
+        await RunSaveAsync(async () =>
+        {
+            await TerminalManagement.RegisterAsync(terminalForm.SiteId, terminalForm.Name, await ActorAsync(), CancellationToken.None);
+            terminalForm = new() { SiteId = sites.FirstOrDefault()?.Id ?? Guid.Empty };
+            await LoadAsync();
+            SetMessage(T["Sites_TerminalRegistered"].Value, false);
+        });
+    }
+
+    private async Task IssueCredentialAsync(Guid terminalId)
+    {
+        await RunSaveAsync(async () =>
+        {
+            var issued = await TerminalManagement.IssueCredentialAsync(terminalId, await ActorAsync(), CancellationToken.None);
+            issuedCredential = issued.PlaintextCredential;
+            await LoadAsync();
+            SetMessage(T["Sites_CredentialIssued"].Value, false);
+        });
+    }
+
+    private async Task RevokeCredentialAsync(Guid terminalId)
+    {
+        await RunSaveAsync(async () =>
+        {
+            await TerminalManagement.RevokeCredentialAsync(terminalId, await ActorAsync(), CancellationToken.None);
+            confirmingRevoke = Guid.Empty;
+            await LoadAsync();
+            SetMessage(T["Sites_CredentialRevoked"].Value, false);
+        });
+    }
+
+    private async Task RunSaveAsync(Func<Task> action)
+    {
+        saving = true;
+        try
+        {
+            await action();
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            SetMessage(T["Sites_ErrorSave"].Value, true);
+        }
+        finally
+        {
+            saving = false;
+        }
+    }
+
+    private async Task<string> ActorAsync()
+    {
+        var state = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+        return state.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value ?? state.User.Identity?.Name ?? "admin-ui";
+    }
+
+    private void SetMessage(string value, bool isError) { message = value; messageIsError = isError; }
+
+    private string PresenceText(TerminalPresence value) => value switch
+    {
+        TerminalPresence.Online => T["Status_Online"].Value,
+        TerminalPresence.Degraded => T["Status_Degraded"].Value,
+        TerminalPresence.Offline => T["Status_Offline"].Value,
+        _ => T["Status_NeverSeen"].Value
+    };
+
+    private string CredentialActionText(bool active) => (active ? T["Sites_ReplaceCredential"] : T["Sites_IssueCredential"]).Value;
+
+    private static string PresenceClass(TerminalPresence value) => value switch
+    {
+        TerminalPresence.Online => "admin-status--success",
+        TerminalPresence.Degraded => "admin-status--warning",
+        TerminalPresence.Offline => "admin-status--danger",
+        _ => "admin-status--muted"
+    };
+
+    private sealed class SiteForm
+    {
+        [Required, StringLength(200)] public string Name { get; set; } = string.Empty;
+        [Required] public string TimeZoneId { get; set; } = "Asia/Taipei";
+    }
+
+    private sealed class TerminalForm
+    {
+        [Required] public Guid SiteId { get; set; }
+        [Required, StringLength(200)] public string Name { get; set; } = string.Empty;
+    }
+}

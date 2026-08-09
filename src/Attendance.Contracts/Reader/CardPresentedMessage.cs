@@ -7,4 +7,6 @@ public sealed record CardPresentedMessage(
     string CardIdentifier,
     DateTimeOffset OccurredAt,
     bool IsStoredLocally,
-    string ConnectivityStatus);
+    string ConnectivityStatus,
+    string? DisplayName = null,
+    bool IsKnownCard = false);

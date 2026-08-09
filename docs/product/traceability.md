@@ -1,24 +1,34 @@
 # Requirements traceability
 
 **State:** Living
+**Last reviewed:** 2026-08-10
 
-This matrix maps requirement groups to owning components, design documents, and intended verification. Add case-level links as implementation grows.
+This matrix maps requirement groups to the current owner, design source, evidence, and remaining verification. A status reflects the strongest evidence currently in the repository; a happy-path unit test does not by itself make a boundary requirement verified.
 
-| Requirement group | Primary owner | Design source | Verification direction | Current status |
+| Requirement group | Primary owner | Design source | Current implementation evidence | Verification status |
 | --- | --- | --- | --- | --- |
-| FR-ADM | `Attendance.Server`, Application, SQL infrastructure | `design/admin-web.md`, `architecture/security.md` | Authorization integration tests and browser journeys | Scaffolded |
-| FR-RDR | Reader Worker, Abstractions, PC/SC | `design/reader-service.md` | Adapter contract, SQLite transaction, restart, and hardware tests | Interface/schema only |
-| FR-KSK | `Attendance.Kiosk` | `design/kiosk-pwa.md` | Playwright offline/reconnect/accessibility scenarios | PWA shell only |
-| FR-SYN | Reader Worker, Server, Contracts, Application | `architecture/synchronization.md`, `design/api.md` | Container-backed API/idempotency/fault tests | Contract only |
-| FR-ATT | Domain, Application, SQL infrastructure, Server | `design/attendance-engine.md`, `architecture/data-architecture.md` | Golden domain scenarios, projection rebuild, authorization tests | Raw event/adjustment model only |
-| NFR-REL | Reader Worker and sync ingestion | `architecture/synchronization.md`, `operations/runbook.md` | Crash, restart, retry, disk pressure, and soak tests | Not verified |
-| NFR-PERF | All runtime components | Component designs | Hardware-qualified load/latency tests | Targets only |
-| NFR-SEC/PRV | Server, Kiosk, Worker, installer | `architecture/security.md` | Threat-model, auth negative, origin, secret, and data-minimization tests | Development baseline only |
-| NFR-AUD | Domain/Application/SQL Server | `architecture/data-architecture.md`, `design/attendance-engine.md` | Immutability and audit completeness tests | Initial schema only |
-| NFR-OPS | Server, Worker, installer | `operations/deployment.md`, `operations/runbook.md` | Staging deployment, health, backup/restore, upgrade drill | Scaffolded |
-| NFR-ACC | Admin and Kiosk | UI design documents | Automated axe plus keyboard/screen-reader review | Not started |
-| NFR-MNT | Whole solution | `AGENTS.md`, development docs | CI build/test/format/vulnerability checks | Local commands defined |
+| FR-ADM | `Attendance.Server`, Application, SQL infrastructure | `design/admin-web.md`, `architecture/security.md` | Identity UI/schema, role/policy registration, user administration, employee/site/card/terminal services, policy administration, append-only correction/reversal APIs, audit writes, management routes, dashboard, attendance review, people/cards, sites/terminals, users/roles, and audit pages exist. Full authorization journeys, paging, and production account operations remain. | In progress |
+| FR-RDR | Reader Worker, Abstractions, PC/SC | `design/reader-service.md` | `ICardReader`, test reader, unavailable PC/SC seam, normalization/duplicate policy, atomic SQLite recorder, sequence state, queue leases, status/manual/test-card routes, and SignalR publisher exist. | Simulated path tested; hardware/soak path unverified |
+| FR-KSK | `Attendance.Kiosk` | `design/kiosk-pwa.md` | Radzen touch UI, status/feedback state machine, reader HTTP/SignalR client, roster search/manual queue, test client, service-worker assets, privacy mask, ARIA live feedback, and localized rerender exist. Playwright QA passed at 1024x768 and 375x812 for locale switching/persistence, manual roster search/check-in, simulated card, roster sync, privacy masking, and zero console errors. | Kiosk smoke QA verified; offline/reconnect, pairing/HTTPS, full accessibility, and real-reader journeys unverified |
+| FR-I18N | Admin/Kiosk presentation | `design/admin-web.md`, `design/kiosk-pwa.md` | Admin `.resx` resources/culture service now has 202-key parity across `en-US`, `zh-TW`, and `ja-JP`; kiosk `KioskLocalizer` provides locale selectors, browser fallback, and localStorage persistence for `en`/`en-US`, `zh-TW`, and `ja-JP`. Kiosk Playwright QA verified switching and persistence at both target viewports; admin resource parity has a focused test. | Partial; browser-default fallback/text-fit, translation review, and authenticated admin coverage pending |
+| FR-SYN | Reader Worker, Server, Contracts, Application | `architecture/synchronization.md`, `design/api.md` | Version 1 scan/manual/roster DTOs, central routes, credential validation, idempotent raw-event ingestion, projection work queue, cursor/full-snapshot roster, hosted leases/retries/backoff, and local outcome state exist. | MVP code path; API/concurrency/fault/security boundary tests pending |
+| FR-ATT | Domain, Application, SQL infrastructure, Server | `design/attendance-engine.md`, `architecture/data-architecture.md` | Employees, effective card/site assignments, immutable policy versions/activation, sessions, session events, exceptions, manual entries, append-only correction/reversal/supersession, projection work items, hosted derivation/reconciliation, deterministic scoped rebuild, and authorized correction UI exist. | Focused policy/correction/rebuild/worker tests pass; golden business scenarios and production qualification pending |
+| NFR-REL | Reader Worker and sync ingestion | `architecture/synchronization.md`, `operations/runbook.md` | Transactional local commit, queue leases, expired-lease reclaim, retry scheduling, and at-least-once outcomes are implemented. | Initial reader tests; crash/disk/busy/soak and central fault injection unverified |
+| NFR-PERF | All runtime components | Component designs | Bounded batch/queue limits and capped local query limits are configured. | Targets only; no load/latency measurements |
+| NFR-SEC/PRV | Server, Kiosk, Worker, installer | `architecture/security.md` | Identity/policies, site-bound terminal credential hashes, card/display masking, loopback binding, CORS origins, optional pairing-token filter, validation, and safe logging patterns exist. | Development baseline; header credential, HTTP loopback, optional pairing, MFA, TLS, secret/ACL, threat and negative tests incomplete |
+| NFR-AUD | Domain/Application/SQL Server | `architecture/data-architecture.md`, `design/attendance-engine.md` | Raw events are append-only by model/use case; adjustments/manual entries, policy activation, projection rebuild, and privileged operations append audit rows; migration tables/indexes exist. | Focused correction/policy/rebuild audit tests pass; full audit completeness remains |
+| NFR-OPS | Server, Worker, installer | `operations/deployment.md`, `operations/runbook.md` | Liveness/status endpoints, typed configuration validation, startup SQLite migration, generated central SQL scripts, and NSIS scaffold exist. | Staging deployment, backup/restore, installer upgrade/signing/recovery, monitoring, and rollback unverified |
+| NFR-ACC | Admin and Kiosk | UI design documents | Semantic labels, words/icons plus color, live announcements, keyboard-capable controls, Radzen theme, and localized live rerender are present in the current kiosk surface. Playwright QA covered ARIA live feedback and dialog/focus behavior at both target viewports. | Kiosk smoke/accessibility checks passed; authenticated admin axe/screen-reader and full WCAG 2.2 AA review remain unverified |
+| NFR-MNT | Whole solution | `AGENTS.md`, development docs | Project boundaries, nullable/warnings-as-errors, migrations, tests, and documented commands are present. The latest local build passes with zero warnings/errors, all 35 solution tests pass (Domain 5, Application 2, Reader 8, Server integration 20), format verification passes, and package vulnerability audit reports no vulnerable packages from configured sources. CI remains absent. | Local verification passed; CI and SQL container evidence pending |
+
+## Current focused test evidence
+
+- `Attendance.Domain.Tests`: raw scan normalization/offset/sequence, card/site effectiveness, manual-entry reason/source, and session invariants.
+- `Attendance.Application.Tests`: synchronization outcome wire values and manual-entry contract identifiers/source.
+- `Attendance.Reader.Tests`: duplicate retry after failed commit, atomic sequence/event commit, queue lease/outcome, migration preservation, and schema index.
+- `Attendance.Server.IntegrationTests`: attendance model table presence, central idempotency/credential/manual-entry tests, policy activation, append-only correction reversal, deterministic projection rebuild, projection retry/lease behavior, and admin resource key parity; the opt-in SQL Server migration test was not run in this review.
+- Kiosk Playwright QA: smoke flows passed at 1024x768 and 375x812, including `en`/`zh-TW`/`ja-JP` switching and persistence, roster search/manual check-in, simulated card, roster sync, privacy masking, ARIA live feedback, dialog focus semantics, and zero console errors. This run did not cover authenticated admin pages, axe/screen-reader review, real reader hardware, or loopback HTTPS.
 
 ## Traceability rule
 
-When implementing a requirement, add stable test names or test-plan identifiers to this matrix and update its status. Do not mark a requirement verified solely because a happy-path unit test exists.
+When implementing a requirement, add stable test names or test-plan identifiers to this matrix and update its verification status. Do not mark a requirement verified solely because a happy-path unit test exists.

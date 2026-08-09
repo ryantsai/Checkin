@@ -1,0 +1,209 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0</value></resheader>
+  <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0</value></resheader>
+  <data name="Top_Operations" xml:space="preserve"><value>Operations</value></data>
+  <data name="Top_ControlRoom" xml:space="preserve"><value>Attendance control room</value></data>
+  <data name="Top_SignIn" xml:space="preserve"><value>Sign in</value></data>
+  <data name="Nav_Workspace" xml:space="preserve"><value>Workspace</value></data>
+  <data name="Nav_Dashboard" xml:space="preserve"><value>Dashboard</value></data>
+  <data name="Nav_Attendance" xml:space="preserve"><value>Attendance</value></data>
+  <data name="Nav_PeopleCards" xml:space="preserve"><value>People &amp; cards</value></data>
+  <data name="Nav_Infrastructure" xml:space="preserve"><value>Infrastructure</value></data>
+  <data name="Nav_SitesTerminals" xml:space="preserve"><value>Sites &amp; terminals</value></data>
+  <data name="Nav_Administration" xml:space="preserve"><value>Administration</value></data>
+  <data name="Nav_UsersRoles" xml:space="preserve"><value>Users &amp; roles</value></data>
+  <data name="Nav_Audit" xml:space="preserve"><value>Audit trail</value></data>
+  <data name="Nav_Account" xml:space="preserve"><value>Account settings</value></data>
+  <data name="Nav_SignOut" xml:space="preserve"><value>Sign out</value></data>
+  <data name="Locale_Label" xml:space="preserve"><value>Language</value></data>
+  <data name="Locale_English" xml:space="preserve"><value>English</value></data>
+  <data name="Locale_Chinese" xml:space="preserve"><value>繁體中文</value></data>
+  <data name="Locale_Japanese" xml:space="preserve"><value>日本語</value></data>
+  <data name="Action_Refresh" xml:space="preserve"><value>Refresh</value></data>
+  <data name="Action_ReviewAttendance" xml:space="preserve"><value>Review attendance</value></data>
+  <data name="Action_AuditTrail" xml:space="preserve"><value>Audit trail</value></data>
+  <data name="Action_Manage" xml:space="preserve"><value>Manage</value></data>
+  <data name="Page_Dashboard_Kicker" xml:space="preserve"><value>Today</value></data>
+  <data name="Page_Dashboard_Title" xml:space="preserve"><value>Control room</value></data>
+  <data name="Page_Dashboard_Description" xml:space="preserve"><value>See terminal health, queue pressure, and attendance exceptions at a glance.</value></data>
+  <data name="Page_People_Kicker" xml:space="preserve"><value>Directory</value></data>
+  <data name="Page_People_Title" xml:space="preserve"><value>People &amp; cards</value></data>
+  <data name="Page_People_Description" xml:space="preserve"><value>Keep employee records and effective card bindings aligned with the roster.</value></data>
+  <data name="Page_Sites_Kicker" xml:space="preserve"><value>Infrastructure</value></data>
+  <data name="Page_Sites_Title" xml:space="preserve"><value>Sites &amp; terminals</value></data>
+  <data name="Page_Sites_Description" xml:space="preserve"><value>Manage attendance locations and issue individual terminal credentials.</value></data>
+  <data name="Page_Attendance_Kicker" xml:space="preserve"><value>Operations</value></data>
+  <data name="Page_Attendance_Title" xml:space="preserve"><value>Attendance</value></data>
+  <data name="Page_Attendance_Description" xml:space="preserve"><value>Review derived sessions, resolve exceptions, and record an audited correction.</value></data>
+  <data name="Page_Users_Kicker" xml:space="preserve"><value>Administration</value></data>
+  <data name="Page_Users_Title" xml:space="preserve"><value>Users &amp; roles</value></data>
+  <data name="Page_Users_Description" xml:space="preserve"><value>Provision access without default passwords, link an employee identity, and review roles.</value></data>
+  <data name="Page_Audit_Kicker" xml:space="preserve"><value>Governance</value></data>
+  <data name="Page_Audit_Title" xml:space="preserve"><value>Audit trail</value></data>
+  <data name="Page_Audit_Description" xml:space="preserve"><value>Immutable activity history for identity, roster, terminal, and attendance changes.</value></data>
+  <data name="Action_TryAgain" xml:space="preserve"><value>Try again</value></data>
+  <data name="Page_Loading" xml:space="preserve"><value>Loading operational snapshot…</value></data>
+  <data name="Metric_ActiveSites" xml:space="preserve"><value>Active sites</value></data>
+  <data name="Metric_ActiveSitesHint" xml:space="preserve"><value>Configured attendance locations</value></data>
+  <data name="Metric_TerminalsOnline" xml:space="preserve"><value>Terminals online</value></data>
+  <data name="Metric_TerminalsHint" xml:space="preserve"><value>{0} degraded · {1} offline</value></data>
+  <data name="Metric_QueueWaiting" xml:space="preserve"><value>Queue waiting</value></data>
+  <data name="Metric_NeedsReview" xml:space="preserve"><value>Needs review</value></data>
+  <data name="Metric_OpenSessions" xml:space="preserve"><value>{0} open attendance sessions</value></data>
+  <data name="Activity_Title" xml:space="preserve"><value>Recent activity</value></data>
+  <data name="Activity_Subtitle" xml:space="preserve"><value>Audited changes across the workspace</value></data>
+  <data name="Activity_Empty" xml:space="preserve"><value>No audited activity yet.</value></data>
+  <data name="Table_Action" xml:space="preserve"><value>Action</value></data>
+  <data name="Table_Entity" xml:space="preserve"><value>Entity</value></data>
+  <data name="Table_When" xml:space="preserve"><value>When</value></data>
+  <data name="TerminalHealth_Title" xml:space="preserve"><value>Terminal health</value></data>
+  <data name="TerminalHealth_Subtitle" xml:space="preserve"><value>Last heartbeat state</value></data>
+  <data name="Status_Online" xml:space="preserve"><value>Online</value></data>
+  <data name="Status_Degraded" xml:space="preserve"><value>Degraded</value></data>
+  <data name="Status_Offline" xml:space="preserve"><value>Offline</value></data>
+  <data name="Status_NeverSeen" xml:space="preserve"><value>Never seen</value></data>
+  <data name="Dashboard_Error" xml:space="preserve"><value>The dashboard is temporarily unavailable. Try again in a moment.</value></data>
+  <data name="Dashboard_NoEvents" xml:space="preserve"><value>No events waiting</value></data>
+  <data name="Dashboard_Age_Minute" xml:space="preserve"><value>Started less than a minute ago</value></data>
+  <data name="Dashboard_Age_Minutes" xml:space="preserve"><value>Oldest event {0} min ago</value></data>
+  <data name="Dashboard_System" xml:space="preserve"><value>System</value></data>
+  <data name="People_Directory" xml:space="preserve"><value>Employee directory</value></data>
+  <data name="People_DirectorySubtitle" xml:space="preserve"><value>Search active and inactive records</value></data>
+  <data name="People_SearchPlaceholder" xml:space="preserve"><value>Search name or number</value></data>
+  <data name="People_SearchLabel" xml:space="preserve"><value>Search employees</value></data>
+  <data name="People_Empty" xml:space="preserve"><value>No employees match this search.</value></data>
+  <data name="People_Add" xml:space="preserve"><value>Add employee</value></data>
+  <data name="People_AddSubtitle" xml:space="preserve"><value>Create an active person record</value></data>
+  <data name="People_Number" xml:space="preserve"><value>Employee number</value></data>
+  <data name="People_Name" xml:space="preserve"><value>Display name</value></data>
+  <data name="People_Create" xml:space="preserve"><value>Create employee</value></data>
+  <data name="People_Bind" xml:space="preserve"><value>Bind a card</value></data>
+  <data name="People_BindSubtitle" xml:space="preserve"><value>Effective-dated assignment; identifiers are masked after save</value></data>
+  <data name="People_Employee" xml:space="preserve"><value>Employee</value></data>
+  <data name="People_Site" xml:space="preserve"><value>Site</value></data>
+  <data name="People_CardIdentifier" xml:space="preserve"><value>Card identifier</value></data>
+  <data name="People_CardPlaceholder" xml:space="preserve"><value>Enter or scan UID</value></data>
+  <data name="People_EffectiveFrom" xml:space="preserve"><value>Effective from</value></data>
+  <data name="People_SaveBinding" xml:space="preserve"><value>Save binding</value></data>
+  <data name="People_Bindings" xml:space="preserve"><value>Current bindings</value></data>
+  <data name="People_NoSite" xml:space="preserve"><value>No site selected</value></data>
+  <data name="People_ChooseSite" xml:space="preserve"><value>Choose a site to review effective card assignments.</value></data>
+  <data name="People_NoBindings" xml:space="preserve"><value>No card assignments for this site.</value></data>
+  <data name="People_EffectiveTo" xml:space="preserve"><value>Ends</value></data>
+  <data name="People_OpenEnded" xml:space="preserve"><value>Open-ended</value></data>
+  <data name="People_ErrorLoad" xml:space="preserve"><value>The directory could not be loaded. Try again shortly.</value></data>
+  <data name="People_ErrorCreate" xml:space="preserve"><value>That employee could not be created. Check the number and try again.</value></data>
+  <data name="People_Saved" xml:space="preserve"><value>Card binding saved with an open-ended effective period.</value></data>
+  <data name="People_ErrorBind" xml:space="preserve"><value>The card binding could not be saved. Check the card and effective date.</value></data>
+  <data name="Sites_Title" xml:space="preserve"><value>Attendance sites</value></data>
+  <data name="Sites_Subtitle" xml:space="preserve"><value>Active locations and local time zones</value></data>
+  <data name="Sites_Empty" xml:space="preserve"><value>No sites have been configured.</value></data>
+  <data name="Sites_Add" xml:space="preserve"><value>Add site</value></data>
+  <data name="Sites_AddSubtitle" xml:space="preserve"><value>A default automatic-toggle policy is created</value></data>
+  <data name="Sites_Name" xml:space="preserve"><value>Site name</value></data>
+  <data name="Sites_TimeZone" xml:space="preserve"><value>Time zone</value></data>
+  <data name="Sites_Create" xml:space="preserve"><value>Create site</value></data>
+  <data name="Sites_Terminals" xml:space="preserve"><value>Reader terminals</value></data>
+  <data name="Sites_TerminalsSubtitle" xml:space="preserve"><value>Credentials are individually revocable and never displayed after this session.</value></data>
+  <data name="Sites_NoTerminals" xml:space="preserve"><value>No terminals have been registered.</value></data>
+  <data name="Sites_Terminal" xml:space="preserve"><value>Terminal</value></data>
+  <data name="Sites_Heartbeat" xml:space="preserve"><value>Heartbeat</value></data>
+  <data name="Sites_Credential" xml:space="preserve"><value>Credential</value></data>
+  <data name="Sites_Queue" xml:space="preserve"><value>Queue</value></data>
+  <data name="Sites_Actions" xml:space="preserve"><value>Actions</value></data>
+  <data name="Sites_Register" xml:space="preserve"><value>Register terminal</value></data>
+  <data name="Sites_RegisterSubtitle" xml:space="preserve"><value>Pair a reader service with a site before issuing its credential.</value></data>
+  <data name="Sites_TerminalName" xml:space="preserve"><value>Terminal name</value></data>
+  <data name="Sites_TerminalPlaceholder" xml:space="preserve"><value>e.g. Lobby reader</value></data>
+  <data name="Sites_CredentialOnce" xml:space="preserve"><value>Credential shown once.</value></data>
+  <data name="Sites_SaveCredential" xml:space="preserve"><value>Save it in the terminal service now.</value></data>
+  <data name="Sites_Dismiss" xml:space="preserve"><value>Dismiss</value></data>
+  <data name="Sites_ErrorLoad" xml:space="preserve"><value>Sites and terminals could not be loaded. Try again shortly.</value></data>
+  <data name="Sites_Created" xml:space="preserve"><value>Site created with its default attendance policy.</value></data>
+  <data name="Sites_TerminalRegistered" xml:space="preserve"><value>Terminal registered. Issue a credential before connecting its reader service.</value></data>
+  <data name="Sites_CredentialIssued" xml:space="preserve"><value>Credential issued. It replaces any previous credential immediately.</value></data>
+  <data name="Sites_CredentialRevoked" xml:space="preserve"><value>Credential revoked. The terminal can no longer synchronize.</value></data>
+  <data name="Sites_ErrorSave" xml:space="preserve"><value>The change could not be saved. Check the values and try again.</value></data>
+  <data name="Attendance_Review" xml:space="preserve"><value>Attendance review</value></data>
+  <data name="Attendance_ReviewSubtitle" xml:space="preserve"><value>Times are shown in your local zone; persisted events remain UTC.</value></data>
+  <data name="Attendance_Reconcile" xml:space="preserve"><value>Reconcile queue</value></data>
+  <data name="Attendance_AllSites" xml:space="preserve"><value>All sites</value></data>
+  <data name="Attendance_AllEmployees" xml:space="preserve"><value>All employees</value></data>
+  <data name="Attendance_UnresolvedOnly" xml:space="preserve"><value>Unresolved exceptions only</value></data>
+  <data name="Attendance_Sessions" xml:space="preserve"><value>Derived sessions</value></data>
+  <data name="Attendance_SessionsSubtitle" xml:space="preserve"><value>Most recent 200 sessions</value></data>
+  <data name="Attendance_NoSessions" xml:space="preserve"><value>No derived sessions match these filters.</value></data>
+  <data name="Attendance_Exceptions" xml:space="preserve"><value>Exceptions</value></data>
+  <data name="Attendance_ExceptionsSubtitle" xml:space="preserve"><value>Unknown cards, duplicate taps, and policy conflicts</value></data>
+  <data name="Attendance_NoExceptions" xml:space="preserve"><value>No exceptions require attention.</value></data>
+  <data name="Attendance_Correction" xml:space="preserve"><value>Manual correction</value></data>
+  <data name="Attendance_CorrectionSubtitle" xml:space="preserve"><value>Creates an append-only entry and queues derivation. A reason is required.</value></data>
+  <data name="Attendance_Reason" xml:space="preserve"><value>Reason</value></data>
+  <data name="Attendance_ReasonPlaceholder" xml:space="preserve"><value>Required audit reason</value></data>
+  <data name="Attendance_Record" xml:space="preserve"><value>Record correction</value></data>
+  <data name="Attendance_ErrorLoad" xml:space="preserve"><value>Attendance data could not be loaded. Try again shortly.</value></data>
+  <data name="Attendance_ErrorRecord" xml:space="preserve"><value>The attendance operation could not be completed.</value></data>
+  <data name="Attendance_Reconciled" xml:space="preserve"><value>Reconciled {0} pending projection(s).</value></data>
+  <data name="Audit_Recent" xml:space="preserve"><value>Recent activity</value></data>
+  <data name="Audit_Subtitle" xml:space="preserve"><value>Most recent 500 entries · identifiers are truncated in the view</value></data>
+  <data name="Audit_Empty" xml:space="preserve"><value>No audit entries yet.</value></data>
+  <data name="Audit_ReasonEmpty" xml:space="preserve"><value>—</value></data>
+  <data name="Audit_Error" xml:space="preserve"><value>The audit trail is temporarily unavailable.</value></data>
+  <data name="Users_Directory" xml:space="preserve"><value>Directory accounts</value></data>
+  <data name="Users_DirectorySubtitle" xml:space="preserve"><value>{0} account(s) · access changes are audited</value></data>
+  <data name="Users_Empty" xml:space="preserve"><value>No accounts have been provisioned.</value></data>
+  <data name="Users_Provision" xml:space="preserve"><value>Provision account</value></data>
+  <data name="Users_ProvisionSubtitle" xml:space="preserve"><value>No password is generated or shown here.</value></data>
+  <data name="Users_Invite" xml:space="preserve"><value>Invite flow</value></data>
+  <data name="Users_Email" xml:space="preserve"><value>Email</value></data>
+  <data name="Users_Username" xml:space="preserve"><value>Username</value></data>
+  <data name="Users_Optional" xml:space="preserve"><value>(optional)</value></data>
+  <data name="Users_LinkEmployee" xml:space="preserve"><value>Link employee</value></data>
+  <data name="Users_ChooseLater" xml:space="preserve"><value>Choose later</value></data>
+  <data name="Users_Create" xml:space="preserve"><value>Create account</value></data>
+  <data name="Users_Manage" xml:space="preserve"><value>Manage</value></data>
+  <data name="Users_Close" xml:space="preserve"><value>Close</value></data>
+  <data name="Users_CurrentStatus" xml:space="preserve"><value>Current status</value></data>
+  <data name="Users_EmployeeLink" xml:space="preserve"><value>Employee link</value></data>
+  <data name="Users_AssignedRoles" xml:space="preserve"><value>Assigned roles</value></data>
+  <data name="Users_SaveRoles" xml:space="preserve"><value>Save roles</value></data>
+  <data name="Users_NotLinked" xml:space="preserve"><value>Not linked</value></data>
+  <data name="Users_NoRoles" xml:space="preserve"><value>No roles</value></data>
+  <data name="Users_Active" xml:space="preserve"><value>Active</value></data>
+  <data name="Users_Suspended" xml:space="preserve"><value>Suspended</value></data>
+  <data name="Users_Suspend" xml:space="preserve"><value>Suspend access</value></data>
+  <data name="Users_Reactivate" xml:space="preserve"><value>Reactivate access</value></data>
+  <data name="Users_ErrorLoad" xml:space="preserve"><value>User administration is temporarily unavailable.</value></data>
+  <data name="Users_ErrorOperation" xml:space="preserve"><value>The identity operation could not be completed.</value></data>
+  <data name="Users_Created" xml:space="preserve"><value>Account created without a password. Use the approved password-reset/invitation flow to finish onboarding.</value></data>
+  <data name="Users_StatusUpdated" xml:space="preserve"><value>Account status updated.</value></data>
+  <data name="Users_LinkUpdated" xml:space="preserve"><value>Employee link updated.</value></data>
+  <data name="Users_RolesUpdated" xml:space="preserve"><value>Roles updated.</value></data>
+  <data name="Sites_Site" xml:space="preserve"><value>Site</value></data>
+  <data name="Sites_Status" xml:space="preserve"><value>Status</value></data>
+  <data name="Sites_Active" xml:space="preserve"><value>Active</value></data>
+  <data name="Sites_Inactive" xml:space="preserve"><value>Inactive</value></data>
+  <data name="Sites_Revoked" xml:space="preserve"><value>Revoked</value></data>
+  <data name="Sites_TerminalCount" xml:space="preserve"><value>{0} terminal(s)</value></data>
+  <data name="Sites_ReplaceCredential" xml:space="preserve"><value>Replace credential</value></data>
+  <data name="Sites_IssueCredential" xml:space="preserve"><value>Issue credential</value></data>
+  <data name="Sites_ConfirmRevoke" xml:space="preserve"><value>Confirm revoke</value></data>
+  <data name="Sites_Cancel" xml:space="preserve"><value>Cancel</value></data>
+  <data name="Sites_Revoke" xml:space="preserve"><value>Revoke</value></data>
+  <data name="Attendance_Start" xml:space="preserve"><value>Start</value></data>
+  <data name="Attendance_End" xml:space="preserve"><value>End</value></data>
+  <data name="Attendance_Open" xml:space="preserve"><value>Open</value></data>
+  <data name="Attendance_State" xml:space="preserve"><value>State</value></data>
+  <data name="Attendance_Code" xml:space="preserve"><value>Code</value></data>
+  <data name="Attendance_Resolved" xml:space="preserve"><value>Resolved</value></data>
+  <data name="Attendance_ReviewState" xml:space="preserve"><value>Review</value></data>
+  <data name="Attendance_Audited" xml:space="preserve"><value>Audited</value></data>
+  <data name="Attendance_Action" xml:space="preserve"><value>Action</value></data>
+  <data name="Attendance_OccurredAt" xml:space="preserve"><value>Occurred at</value></data>
+  <data name="Attendance_Rejected" xml:space="preserve"><value>Correction was rejected ({0}).</value></data>
+  <data name="Attendance_AlreadyRecorded" xml:space="preserve"><value>This correction was already recorded.</value></data>
+  <data name="Attendance_Recorded" xml:space="preserve"><value>Correction recorded and queued for derivation.</value></data>
+</root>

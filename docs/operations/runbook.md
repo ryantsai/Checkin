@@ -1,124 +1,76 @@
 # Operational runbook
 
-**State:** Draft; commands and escalation paths must be validated in staging
+**State:** Development/staging draft; commands and escalation paths require validation on approved Windows hosts
+**Last reviewed:** 2026-08-10
 
 ## 1. Health signals
 
-### Current endpoints
+### Central
 
-- Central liveness: `/health/live`
-- Reader liveness: `http://127.0.0.1:47621/health/live`
-- Reader basic status: `http://127.0.0.1:47621/api/v1/reader/status`
+- Liveness: `GET /health/live`.
+- Central readiness/SQL and business health are not currently exposed as a separate endpoint; use application/SQL logs and a non-destructive authenticated query during staging.
 
-These currently prove only basic host responsiveness. Target readiness adds database, reader, credential, queue, roster, and central reachability dimensions.
+### Reader
+
+- Liveness: `GET http://127.0.0.1:47621/health/live`.
+- Detailed snapshot: `GET /api/v1/reader/status` (optional `X-Reader-Pairing-Token` only when configured).
+- Snapshot reports `ReadyToRecord`, storage writable, reader name/state, scan/manual pending counts and oldest age, central sync state/last success, roster state/cursor/refresh/expiry, protocol version, and UTC generation time.
+- SignalR stream: `/hubs/card-events`; it is currently broadcast to connected clients and not restricted to a paired audience.
+
+`/health/live` proves host responsiveness only. A reader can be liveness-healthy but unable to record when SQLite or the adapter is unavailable.
 
 ## 2. First-response principles
 
-1. Protect pending events before repair actions.
-2. Identify scope: one browser, one kiosk PC, one site, or central fleet.
-3. Separate reader/local storage failures from central network/sync failures.
-4. Record timestamps, terminal/site, software version, queue metrics, and safe correlation IDs.
-5. Do not delete SQLite, re-enroll a terminal, rotate credentials, reinstall, or apply schema changes without an approved recovery procedure.
+1. Protect pending SQLite events before repair actions.
+2. Scope the incident: one browser, one kiosk PC, one site, or central fleet.
+3. Separate local storage/reader faults from central network/synchronization faults.
+4. Record UTC timestamps, terminal/site IDs, software version, queue counts/oldest age, roster cursor/version, and safe correlation IDs.
+5. Do not delete SQLite, reset terminal sequence, replace config/credential, re-enroll, reinstall, or apply migrations without an approved recovery procedure.
 
-## 3. Kiosk shows local service unavailable
+## 3. Kiosk cannot reach local service
 
-Check:
+Check service state/logs, loopback binding/port, browser origin against exact `LocalApi:AllowedOrigins`, reader and kiosk protocol versions, and (once enabled) certificate/private-network browser trust. If pairing is configured, verify the short-lived/session mechanism; the checked-in static header is only a development seam. Preserve logs before repeated restart attempts.
 
-- Windows service state and recent service logs.
-- Loopback health endpoint from the same PC.
-- Expected port and loopback binding.
-- Browser origin versus allowlist.
-- Certificate/trust once HTTPS is implemented.
-- Service version versus kiosk protocol version.
+## 4. Reader is unavailable
 
-If service is stopped unexpectedly, preserve logs and start it once. Repeated crashes require escalation; do not loop restarts indefinitely.
-
-## 4. Reader disconnected
-
-Check:
-
-- USB connection/power and Windows Device Manager.
-- PC/SC smart-card service/approved vendor driver.
-- Configured preferred reader name.
-- Whether another process holds exclusive access.
-- Service logs for disconnect/retry state.
-
-Swapping hardware may change reader identity/behavior; use only qualified replacements.
+The current `CardReader:Mode=Pcsc` implementation intentionally reports unavailable. Do not classify this as a driver failure until a supported model/library is qualified. For a qualified adapter, check USB/power, Device Manager, Windows PC/SC service/vendor driver, preferred-reader name, exclusive access, and adapter reconnect logs. In development, use `CardReader:Mode=Test` and `POST /api/v1/reader/test/cards` only with an explicitly paired local client.
 
 ## 5. Scans save locally but do not synchronize
 
-Check:
+Check `Queue.PendingCount`, oldest pending age, `RemoteServer:BaseUrl` DNS/TLS reachability, terminal credential state, central liveness/SQL, response reason/status, and clock skew. Expected behavior is continued local capture while SQLite/reader are ready and capacity remains. The scan/manual workers retry transport timeouts, 408, 429, and 5xx; revoked/invalid/conflict outcomes are terminal and require intervention. Never purge pending rows.
 
-- Central URL/DNS/TLS reachability.
-- Terminal credential state/revocation.
-- Central API health and SQL readiness.
-- Pending count, oldest pending age, last attempt, response category.
-- Contract/software compatibility.
-- Clock skew and payload rejection reason.
+## 6. Roster stale or expired
 
-Expected behavior is continued local capture while capacity remains. Escalate based on oldest pending age/capacity thresholds once defined.
+Inspect `Roster` state/cursor/refresh/expiry in the reader status, terminal site/credential, central roster changes, and `GET /api/v1/reader/roster`. Request an on-demand refresh with `POST /api/v1/reader/roster/sync`; do not edit cached assignments manually. A central roster response is applied transactionally and the cursor advances only after the apply succeeds.
 
-## 6. SQLite/storage failure
+## 7. Manual entry problem
 
-Treat as scan-blocking because durable acknowledgment is unavailable.
+The kiosk writes to reader SQLite first through `/api/v1/reader/manual-attendance`; inspect manual queue status and reason. Central upload later uses stable `ManualEntryId`. For central admin entry, verify `CreateCorrection` authorization, active employee/site assignment, effective time, reason, and terminal site binding. Identical retries are duplicates; changed payloads with the same ID are conflicts.
 
-Check disk free space, directory/file ACLs, service identity, file locks, migration status, and database integrity using approved tooling. Stop the service before offline repair/copy. Preserve the original file. Never replace it with an empty database until pending-event reconciliation is complete.
+## 8. SQLite/storage failure
 
-## 7. Synchronization conflict
+Treat this as scan-blocking because local durable acknowledgement is unavailable. Check disk space, ACL/service identity, path traversal/configuration, file locks, migration status, and integrity with approved tools. Stop the worker before offline copy/repair, preserve the original database, and use a consistent SQLite backup/checkpoint strategy. Never replace it with an empty database or reset sequence before pending-event reconciliation.
 
-A conflict means the same event ID or terminal sequence exists with different immutable data. Do not auto-resolve or overwrite. Preserve local and central records, quarantine the event, collect safe hashes/IDs, inspect terminal sequence restoration/cloning/tampering, and escalate to engineering/security.
+## 9. Synchronization conflict
 
-## 8. Roster stale or expired
+A conflict means an event ID or `(TerminalId, TerminalSequence)` already exists with different immutable data. Do not overwrite or auto-resolve. Preserve local/central evidence and safe hashes/IDs, inspect sequence restoration/terminal cloning/clock behavior, and escalate to engineering/security.
 
-Confirm terminal site assignment, credential authorization, cursor response, last successful refresh, local transaction error, and central roster generation. If policy says expired roster blocks name display or scans, kiosk must make that explicit. Never manually edit roster rows.
+## 10. Central application unavailable
 
-## 9. Central application unavailable
+Check IIS/app-pool and application logs, `/health/live`, HTTPS binding/host filtering, data-protection key access, SQL connectivity/migrations, disk/resources, and Windows event logs. Reader terminals should continue local capture; monitor backlog and oldest age. Do not auto-migrate production SQL at process startup.
 
-Check IIS site/app pool, application logs, liveness/readiness, certificate/binding, data-protection access, SQL connectivity, recent deployment/migrations, disk/resources, and Windows event logs. Reader terminals should remain locally operational.
+## 11. Database incident
 
-## 10. Database incident
+Follow DBA-approved backup/restore/failover. Record both EF migration histories and release artifact/checksum. After recovery verify Identity, raw-event uniqueness, terminal credential state, roster changes, projection work items, and manual-entry idempotency. Expect terminals to resend unacknowledged events; central idempotency should return duplicates.
 
-- Stop unsafe writes/enter maintenance as required.
-- Follow DBA-approved backup/restore/failover process.
-- Record both EF migration histories and application version.
-- After recovery, verify Identity, raw-event uniqueness constraints, adjustment data, and terminal synchronization.
-- Expect terminals to resend unacknowledged events; idempotency must absorb them.
+## 12. Service upgrade failure
 
-## 11. Service upgrade failure
+Preserve ProgramData SQLite/config/credential material and installer logs. Roll back only to a schema/contract-compatible binary; never downgrade by deleting the database. Validate loopback binding, migration, adapter, local test/manual write, queue lease, roster refresh, credential, and central sync before returning a kiosk to service.
 
-- Preserve SQLite/config/credential data.
-- Capture installer/service logs and installed versions.
-- Roll back only to a schema-compatible binary.
-- Validate loopback binding, migration, reader, queue, credential, and synchronization before returning kiosk to service.
+## 13. Queue pressure
 
-## 12. Queue pressure
+Alert targets (values not yet approved): pending scan/manual count, oldest pending age, SQLite size/free disk, repeated transport failures, rejected/conflict count, and roster expiry. Restore connectivity/capacity or perform an approved secure export/recovery; never purge pending/conflict evidence.
 
-Target alerts:
+## 14. Evidence and post-incident
 
-- Pending count thresholds.
-- Oldest pending age.
-- SQLite size/free disk.
-- Repeated failure category.
-- Conflict/rejected event count.
-
-Do not purge pending events. Restore connectivity/capacity or perform an approved secure export/recovery.
-
-## 13. Evidence checklist
-
-Collect without sensitive payloads:
-
-- Incident start/detection/recovery times and timezone.
-- Site/terminal IDs and software versions.
-- Reader model/driver version.
-- Queue counts/oldest age and roster version.
-- Central/reader correlation IDs and status codes.
-- Recent deployment/configuration changes.
-- Relevant sanitized logs and health snapshots.
-
-## 14. Post-incident
-
-- Reconcile pending versus central raw event counts.
-- Rebuild/verify affected attendance projections.
-- Document root cause, impact, recovery, and prevention.
-- Add regression/chaos/operational tests.
-- Update this runbook and monitoring thresholds.
+Collect incident start/detection/recovery UTC times, site/terminal/software, qualified reader model/driver, queue counts/age, roster cursor/version, central/reader status codes, deployment/config changes, and sanitized logs. Reconcile pending versus central events, rebuild/verify affected projections, document root cause/impact/recovery, add regression or chaos tests, and update this runbook/monitoring thresholds.

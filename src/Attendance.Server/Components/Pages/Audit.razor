@@ -1,0 +1,66 @@
+@page "/audit"
+@using Attendance.Application.Authorization
+@using Microsoft.AspNetCore.Authorization
+
+@attribute [Authorize(Policy = AttendancePolicies.ViewAudit)]
+
+@inject IAdminQueryService AdminQueries
+@inject Attendance.Server.Features.Admin.Localization.AdminText T
+
+<PageTitle>@T["Page_Audit_Title"] · Checkin</PageTitle>
+
+<div class="admin-page-heading">
+    <div>
+        <div class="admin-kicker">@T["Page_Audit_Kicker"]</div>
+        <h1>@T["Page_Audit_Title"]</h1>
+        <p>@T["Page_Audit_Description"]</p>
+    </div>
+    <RadzenButton Text='@T["Action_Refresh"]' Icon="refresh" ButtonStyle="ButtonStyle.Light" Click="LoadAsync" Disabled="@loading" />
+</div>
+
+@if (!string.IsNullOrWhiteSpace(errorMessage))
+{
+    <div class="admin-alert admin-alert--error" role="alert"><RadzenIcon Icon="error_outline" /><span>@errorMessage</span></div>
+}
+
+<section class="admin-card admin-card--flush" aria-labelledby="audit-heading">
+        <div class="admin-card__header" style="padding: 20px 20px 0;"><div><h2 class="admin-card__title" id="audit-heading">@T["Audit_Recent"]</h2><p class="admin-card__subtitle">@T["Audit_Subtitle"]</p></div><span class="admin-code">@entries.Count</span></div>
+    @if (loading)
+    {
+        <div class="admin-empty"><RadzenProgressBar Value="100" ShowValue="false" Mode="ProgressBarMode.Indeterminate" /></div>
+    }
+    else if (entries.Count == 0)
+    {
+            <div class="admin-empty"><RadzenIcon Icon="history_toggle_off" />@T["Audit_Empty"]</div>
+    }
+    else
+    {
+        <RadzenDataGrid Data="@entries" TItem="AdminAuditRow" AllowPaging="true" PageSize="15" AllowSorting="true" Density="Density.Compact" aria-label="Audit trail">
+            <Columns>
+                    <RadzenDataGridColumn TItem="AdminAuditRow" Property="CreatedAtUtc" Title='@T["Table_When"]'><Template Context="entry">@entry.CreatedAtUtc.ToLocalTime().ToString("g")</Template></RadzenDataGridColumn>
+                    <RadzenDataGridColumn TItem="AdminAuditRow" Property="Action" Title='@T["Table_Action"]'><Template Context="entry"><div class="admin-table__primary">@entry.Action</div><div class="admin-table__secondary">@Mask(entry.ActorId)</div></Template></RadzenDataGridColumn>
+                    <RadzenDataGridColumn TItem="AdminAuditRow" Property="EntityType" Title='@T["Table_Entity"]'><Template Context="entry">@entry.EntityType <span class="admin-table__secondary">@Mask(entry.EntityId.ToString("D"))</span></Template></RadzenDataGridColumn>
+                    <RadzenDataGridColumn TItem="AdminAuditRow" Property="Reason" Title='@T["Attendance_Reason"]'><Template Context="entry">@(string.IsNullOrWhiteSpace(entry.Reason) ? T["Audit_ReasonEmpty"] : entry.Reason)</Template></RadzenDataGridColumn>
+            </Columns>
+        </RadzenDataGrid>
+    }
+</section>
+
+@code {
+    private IReadOnlyCollection<AdminAuditRow> entries = [];
+    private bool loading = true;
+    private string? errorMessage;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        loading = true;
+        errorMessage = null;
+        try { entries = await AdminQueries.ListAuditAsync(500, CancellationToken.None); }
+        catch (Exception exception) when (exception is not OperationCanceledException) { errorMessage = T["Audit_Error"].Value; }
+        finally { loading = false; }
+    }
+
+    private static string Mask(string value) => value.Length <= 10 ? value : $"{value[..6]}…{value[^3..]}";
+}

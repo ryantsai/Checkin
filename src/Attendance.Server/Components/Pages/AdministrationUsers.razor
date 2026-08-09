@@ -1,0 +1,237 @@
+@page "/administration/users"
+@page "/users"
+@using System.ComponentModel.DataAnnotations
+@using Attendance.Application.Authorization
+@using Attendance.Application.People
+@using Microsoft.AspNetCore.Authorization
+
+@attribute [Authorize(Policy = AttendancePolicies.ManageUsers)]
+
+@inject IUserAdministration UserAdministration
+@inject IRoleAdministration RoleAdministration
+@inject IPeopleManagementService PeopleService
+@inject AuthenticationStateProvider AuthenticationStateProvider
+@inject Attendance.Server.Features.Admin.Localization.AdminText T
+
+<PageTitle>@T["Page_Users_Title"] · Checkin</PageTitle>
+
+<div class="admin-page-heading">
+    <div>
+        <div class="admin-kicker">@T["Page_Users_Kicker"]</div>
+        <h1>@T["Page_Users_Title"]</h1>
+        <p>@T["Page_Users_Description"]</p>
+    </div>
+    <RadzenButton Text='@T["Action_Refresh"]' Icon="refresh" ButtonStyle="ButtonStyle.Light" Click="LoadAsync" Disabled="@busy" />
+</div>
+
+@if (!string.IsNullOrWhiteSpace(message))
+{
+    <div class="admin-alert @(messageIsError ? "admin-alert--error" : "admin-alert--success")" role="status"><RadzenIcon Icon="@(messageIsError ? "error_outline" : "check_circle")" /><span>@message</span></div>
+}
+
+<div class="admin-grid admin-grid--split">
+    <section class="admin-card admin-card--flush" aria-labelledby="users-heading">
+        <div class="admin-card__header" style="padding: 20px 20px 0;"><div><h2 class="admin-card__title" id="users-heading">@T["Users_Directory"]</h2><p class="admin-card__subtitle">@T["Users_DirectorySubtitle", users.Count]</p></div></div>
+        @if (loading)
+        {
+            <div class="admin-empty"><RadzenProgressBar Value="100" ShowValue="false" Mode="ProgressBarMode.Indeterminate" /></div>
+        }
+        else if (users.Count == 0)
+        {
+            <div class="admin-empty"><RadzenIcon Icon="person_off" />@T["Users_Empty"]</div>
+        }
+        else
+        {
+            <RadzenDataGrid Data="@users" TItem="UserAdminSummary" AllowPaging="true" PageSize="8" AllowSorting="true" Density="Density.Compact" aria-label="Directory accounts">
+                <Columns>
+                    <RadzenDataGridColumn TItem="UserAdminSummary" Property="Email" Title='@T["Users_Email"]'><Template Context="user"><div class="admin-table__primary">@user.Email</div><div class="admin-table__secondary">@user.UserName</div></Template></RadzenDataGridColumn>
+                    <RadzenDataGridColumn TItem="UserAdminSummary" Property="EmployeeLabel" Title='@T["People_Employee"]'><Template Context="user">@(user.EmployeeLabel ?? T["Users_NotLinked"])</Template></RadzenDataGridColumn>
+                    <RadzenDataGridColumn TItem="UserAdminSummary" Property="IsActive" Title='@T["Sites_Status"]'><Template Context="user"><span class="admin-status @(user.IsActive ? "admin-status--success" : "admin-status--danger")">@(user.IsActive ? T["Users_Active"] : T["Users_Suspended"])</span></Template></RadzenDataGridColumn>
+                    <RadzenDataGridColumn TItem="UserAdminSummary" Property="Roles" Title='@T["Users_Roles"]'><Template Context="user"><span class="admin-table__secondary">@(user.Roles.Count == 0 ? T["Users_NoRoles"] : string.Join(", ", user.Roles))</span></Template></RadzenDataGridColumn>
+                    <RadzenDataGridColumn TItem="UserAdminSummary" Title=""><Template Context="user"><RadzenButton Text='@T["Users_Manage"]' Icon="tune" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small" Click="@(() => SelectUser(user))" /></Template></RadzenDataGridColumn>
+                </Columns>
+            </RadzenDataGrid>
+        }
+    </section>
+
+    <section class="admin-card" aria-labelledby="new-user-heading">
+        <div class="admin-card__header"><div><h2 class="admin-card__title" id="new-user-heading">@T["Users_Provision"]</h2><p class="admin-card__subtitle">@T["Users_ProvisionSubtitle"]</p></div><span class="admin-status admin-status--warning">@T["Users_Invite"]</span></div>
+        <EditForm Model="createForm" OnValidSubmit="CreateUserAsync">
+            <DataAnnotationsValidator />
+            <div class="admin-form-field"><label for="user-email">@T["Users_Email"]</label><RadzenTextBox id="user-email" @bind-Value="createForm.Email" Name="Email" autocomplete="email" /><ValidationMessage For="@(() => createForm.Email)" /></div>
+            <div class="admin-form-field" style="margin-top: 12px;"><label for="user-name">@T["Users_Username"] <span class="admin-text-muted">@T["Users_Optional"]</span></label><RadzenTextBox id="user-name" @bind-Value="createForm.UserName" Name="UserName" autocomplete="username" /><ValidationMessage For="@(() => createForm.UserName)" /></div>
+            <div class="admin-form-field" style="margin-top: 12px;"><label for="user-employee">@T["Users_LinkEmployee"] <span class="admin-text-muted">@T["Users_Optional"]</span></label><RadzenDropDown id="user-employee" @bind-Value="createForm.EmployeeId" Data="@employees" TextProperty="DisplayName" ValueProperty="Id" AllowClear="true" Placeholder='@T["Users_ChooseLater"]' Name="Employee" /></div>
+            <RadzenButton Text='@T["Users_Create"]' Icon="person_add" ButtonType="ButtonType.Submit" ButtonStyle="ButtonStyle.Primary" Style="margin-top: 15px;" Disabled="@busy" />
+        </EditForm>
+    </section>
+</div>
+
+@if (selectedUser is not null)
+{
+    <section class="admin-card" style="margin-top: 17px;" aria-labelledby="manage-user-heading">
+        <div class="admin-card__header"><div><h2 class="admin-card__title" id="manage-user-heading">@T["Users_Manage"] @selectedUser.Email</h2><p class="admin-card__subtitle">@T["Users_ManageSubtitle"]</p></div><RadzenButton Text='@T["Users_Close"]' Icon="close" ButtonStyle="ButtonStyle.Light" Size="ButtonSize.Small" Click="@(() => selectedUser = null)" /></div>
+        <div class="admin-grid admin-grid--split">
+            <div>
+                <div class="admin-metric-line"><span class="admin-metric-line__label">@T["Users_CurrentStatus"]</span><span class="admin-status @(selectedUser.IsActive ? "admin-status--success" : "admin-status--danger")">@(selectedUser.IsActive ? T["Users_Active"] : T["Users_Suspended"])</span></div>
+                <div class="admin-metric-line"><span class="admin-metric-line__label">@T["Users_EmployeeLink"]</span><span class="admin-metric-line__value" style="font-family: inherit;">@(selectedUser.EmployeeLabel ?? T["Users_NotLinked"])</span></div>
+                <div class="admin-inline" style="margin-top: 16px; gap: 8px;">
+                    <RadzenButton Text='@ActiveActionText(selectedUser.IsActive)' Icon="@(selectedUser.IsActive ? "lock" : "lock_open")" ButtonStyle="@(selectedUser.IsActive ? ButtonStyle.Danger : ButtonStyle.Success)" Click="ToggleActiveAsync" Disabled="@busy" />
+                    <RadzenDropDown @bind-Value="selectedEmployeeId" Data="@employees" TextProperty="DisplayName" ValueProperty="Id" AllowClear="true" Placeholder='@T["Users_LinkEmployee"]' Change="LinkEmployeeAsync" Style="min-width: 190px;" />
+                </div>
+            </div>
+            <div>
+                <div class="admin-card__subtitle" style="margin-bottom: 10px;">@T["Users_AssignedRoles"]</div>
+                <div class="admin-form-grid" style="align-items: center;">
+                    @foreach (var role in roles)
+                    {
+                        <label class="admin-inline" style="gap: 7px; min-height: 32px; cursor: pointer;"><input type="checkbox" checked="@selectedRoles.Contains(role)" @onchange="@(eventArgs => ToggleRole(role, eventArgs))" /> <span>@role</span></label>
+                    }
+                </div>
+                <RadzenButton Text='@T["Users_SaveRoles"]' Icon="save" ButtonStyle="ButtonStyle.Primary" Click="SaveRolesAsync" Disabled="@busy" Style="margin-top: 13px;" />
+            </div>
+        </div>
+    </section>
+}
+
+@code {
+    private IReadOnlyCollection<UserAdminSummary> users = [];
+    private IReadOnlyCollection<string> roles = [];
+    private IReadOnlyCollection<EmployeeSummary> employees = [];
+    private UserAdminSummary? selectedUser;
+    private readonly HashSet<string> selectedRoles = new(StringComparer.OrdinalIgnoreCase);
+    private Guid? selectedEmployeeId;
+    private bool loading = true;
+    private bool busy;
+    private string? message;
+    private bool messageIsError;
+    private CreateUserForm createForm = new();
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        loading = true;
+        try
+        {
+            users = await UserAdministration.ListUsersAsync(CancellationToken.None);
+            roles = await RoleAdministration.ListRolesAsync(CancellationToken.None);
+            employees = await PeopleService.SearchEmployeesAsync(null, false, 500, CancellationToken.None);
+            if (selectedUser is not null)
+            {
+                selectedUser = users.FirstOrDefault(x => x.Id == selectedUser.Id);
+                if (selectedUser is not null)
+                {
+                    selectedEmployeeId = selectedUser.EmployeeId;
+                    SetSelectedRoles(selectedUser.Roles);
+                }
+            }
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            SetMessage(T["Users_ErrorLoad"].Value, true);
+        }
+        finally
+        {
+            loading = false;
+        }
+    }
+
+    private void SelectUser(UserAdminSummary user)
+    {
+        selectedUser = user;
+        selectedEmployeeId = user.EmployeeId;
+        SetSelectedRoles(user.Roles);
+        message = null;
+    }
+
+    private async Task CreateUserAsync()
+    {
+        await RunBusyAsync(async () =>
+        {
+            var result = await UserAdministration.CreateUserAsync(new UserAdminCreateRequest(createForm.Email, createForm.UserName, createForm.EmployeeId), await ActorAsync(), CancellationToken.None);
+            if (!result.Succeeded)
+            {
+                SetMessage($"Account was not created ({result.ErrorCode}).", true);
+                return;
+            }
+
+            createForm = new();
+            await LoadAsync();
+            SetMessage(T["Users_Created"].Value, false);
+        });
+    }
+
+    private async Task ToggleActiveAsync()
+    {
+        if (selectedUser is null) return;
+        await RunBusyAsync(async () =>
+        {
+            var result = await UserAdministration.SetActiveAsync(selectedUser.Id, !selectedUser.IsActive, await ActorAsync(), CancellationToken.None);
+            if (!result.Succeeded) { SetMessage($"Account status was not changed ({result.ErrorCode}).", true); return; }
+            await LoadAsync();
+            SetMessage(T["Users_StatusUpdated"].Value, false);
+        });
+    }
+
+    private async Task LinkEmployeeAsync()
+    {
+        if (selectedUser is null) return;
+        await RunBusyAsync(async () =>
+        {
+            var result = await UserAdministration.LinkEmployeeAsync(selectedUser.Id, selectedEmployeeId, await ActorAsync(), CancellationToken.None);
+            if (!result.Succeeded) { SetMessage($"Employee link was not changed ({result.ErrorCode}).", true); return; }
+            await LoadAsync();
+            SetMessage(T["Users_LinkUpdated"].Value, false);
+        });
+    }
+
+    private async Task SaveRolesAsync()
+    {
+        if (selectedUser is null) return;
+        await RunBusyAsync(async () =>
+        {
+            var result = await UserAdministration.AssignRolesAsync(selectedUser.Id, selectedRoles.ToArray(), await ActorAsync(), CancellationToken.None);
+            if (!result.Succeeded) { SetMessage($"Roles were not saved ({result.ErrorCode}).", true); return; }
+            await LoadAsync();
+            SetMessage(T["Users_RolesUpdated"].Value, false);
+        });
+    }
+
+    private void ToggleRole(string role, ChangeEventArgs args)
+    {
+        if (args.Value is bool checkedValue && checkedValue) selectedRoles.Add(role);
+        else selectedRoles.Remove(role);
+    }
+
+    private void SetSelectedRoles(IEnumerable<string> current)
+    {
+        selectedRoles.Clear();
+        foreach (var role in current) selectedRoles.Add(role);
+    }
+
+    private string ActiveActionText(bool active) =>
+        (active ? T["Users_Suspend"] : T["Users_Reactivate"]).Value;
+
+    private async Task RunBusyAsync(Func<Task> operation)
+    {
+        busy = true;
+        try { await operation(); }
+        catch (Exception exception) when (exception is not OperationCanceledException) { SetMessage(T["Users_ErrorOperation"].Value, true); }
+        finally { busy = false; }
+    }
+
+    private async Task<string> ActorAsync()
+    {
+        var state = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+        return state.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value ?? state.User.Identity?.Name ?? "admin-ui";
+    }
+
+    private void SetMessage(string value, bool isError) { message = value; messageIsError = isError; }
+
+    private sealed class CreateUserForm
+    {
+        [Required, EmailAddress, StringLength(256)] public string Email { get; set; } = string.Empty;
+        [StringLength(256)] public string? UserName { get; set; }
+        public Guid? EmployeeId { get; set; }
+    }
+}

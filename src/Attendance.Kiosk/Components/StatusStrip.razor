@@ -1,0 +1,43 @@
+@using Attendance.Kiosk.Services
+
+<section class="status-strip" aria-label="@Localizer["kiosk_status"]">
+    <StatusItem Icon="sensors" Label="@Localizer["reader"]" Value="@ReaderValue" Tone="@ReaderTone" />
+    <StatusItem Icon="cloud_done" Label="@Localizer["central"]" Value="@CentralValue" Tone="@CentralTone" />
+    <StatusItem Icon="inventory_2" Label="@Localizer["queue"]" Value="@QueueValue" Tone="@QueueTone" />
+    <StatusItem Icon="groups" Label="@Localizer["roster"]" Value="@RosterValue" Tone="@RosterTone" />
+</section>
+
+@code {
+    [Parameter, EditorRequired]
+    public ReaderStatusSnapshot Status { get; set; } = default!;
+
+    [Parameter]
+    public KioskConnectionState ConnectionState { get; set; }
+
+    [Inject]
+    private IKioskLocalizer Localizer { get; set; } = default!;
+
+    private string ReaderValue => !Status.ServiceReachable
+        ? Localizer["service_unavailable"]
+        : Status.ReaderConnected ? Localizer["connected"] : Localizer["unavailable"];
+
+    private string ReaderTone => !Status.ServiceReachable || !Status.ReaderConnected ? "critical" : "positive";
+
+    private string CentralValue => Status.CentralOnline is null
+        ? Localizer["checking"]
+        : Status.CentralOnline.Value ? Localizer["online"] : Localizer["offline"];
+
+    private string CentralTone => Status.CentralOnline is false ? "warning" : "positive";
+
+    private string QueueValue => Status.PendingCount == 0
+        ? Localizer["clear"]
+        : Localizer.Format("queue_waiting", Status.PendingCount);
+
+    private string QueueTone => Status.PendingCount == 0 ? "positive" : "warning";
+
+    private string RosterValue => !Status.RosterReady
+        ? Localizer["needs_refresh"]
+        : Status.RosterVersion is null ? Localizer["ready"] : $"{Localizer["ready"]} · {Status.RosterVersion}";
+
+    private string RosterTone => Status.RosterReady ? "positive" : "warning";
+}

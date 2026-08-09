@@ -23,9 +23,18 @@ namespace Attendance.Reader.Worker.Persistence.Migrations
                         .HasMaxLength(128)
                         .HasColumnType("TEXT");
 
+                    b.Property<Guid>("AssignmentId")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("DisplayName")
                         .IsRequired()
                         .HasMaxLength(256)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset>("EffectiveFromUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset?>("EffectiveToUtc")
                         .HasColumnType("TEXT");
 
                     b.Property<Guid>("EmployeeId")
@@ -44,9 +53,77 @@ namespace Attendance.Reader.Worker.Persistence.Migrations
 
                     b.HasKey("CardIdentifier");
 
+                    b.HasIndex("AssignmentId");
+
                     b.HasIndex("SiteId", "IsActive");
 
                     b.ToTable("CachedCardAssignments");
+                });
+
+            modelBuilder.Entity("Attendance.Reader.Worker.Persistence.QueuedManualAttendance", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("AttemptCount")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<Guid?>("CentralRecordId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("EmployeeId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset?>("LastAttemptAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset?>("LeaseExpiresAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("LeaseId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset?>("NextAttemptAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset>("OccurredAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(512)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ServerReasonCode")
+                        .HasMaxLength(128)
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("SiteId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("SyncStatus")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("LeaseExpiresAtUtc");
+
+                    b.HasIndex("SyncStatus", "NextAttemptAtUtc", "OccurredAt");
+
+                    b.ToTable("QueuedManualAttendances");
                 });
 
             modelBuilder.Entity("Attendance.Reader.Worker.Persistence.QueuedScanEvent", b =>
@@ -63,10 +140,37 @@ namespace Attendance.Reader.Worker.Persistence.Migrations
                         .HasMaxLength(128)
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("CardTechnology")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT");
+
+                    b.Property<short>("DeviceUtcOffsetMinutes")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("EventType")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
                     b.Property<DateTimeOffset?>("LastAttemptAtUtc")
                         .HasColumnType("TEXT");
 
+                    b.Property<DateTimeOffset?>("LeaseExpiresAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("LeaseId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset?>("NextAttemptAtUtc")
+                        .HasColumnType("TEXT");
+
                     b.Property<DateTimeOffset>("OccurredAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ReaderName")
+                        .IsRequired()
+                        .HasMaxLength(256)
                         .HasColumnType("TEXT");
 
                     b.Property<string>("ServerReasonCode")
@@ -89,12 +193,66 @@ namespace Attendance.Reader.Worker.Persistence.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("LeaseExpiresAtUtc");
+
                     b.HasIndex("SyncStatus", "OccurredAt");
 
                     b.HasIndex("TerminalId", "TerminalSequence")
                         .IsUnique();
 
+                    b.HasIndex("SyncStatus", "NextAttemptAtUtc", "TerminalSequence");
+
                     b.ToTable("QueuedScanEvents");
+                });
+
+            modelBuilder.Entity("Attendance.Reader.Worker.Persistence.RosterState", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Cursor")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset?>("ExpiresAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset?>("GeneratedAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset?>("LastRefreshAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RosterVersion")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("SiteId")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SiteId")
+                        .IsUnique();
+
+                    b.ToTable("RosterStates");
+                });
+
+            modelBuilder.Entity("Attendance.Reader.Worker.Persistence.TerminalSequenceState", b =>
+                {
+                    b.Property<Guid>("TerminalId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("NextSequence")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("TerminalId");
+
+                    b.ToTable("TerminalSequenceStates");
                 });
 #pragma warning restore 612, 618
         }

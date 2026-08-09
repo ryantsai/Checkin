@@ -1,0 +1,94 @@
+@using Attendance.Kiosk.Services
+
+<section class="feedback-card feedback-card--@Tone" aria-labelledby="feedback-title">
+    @if (FeedbackState == KioskFeedbackState.Processing)
+    {
+        <div class="feedback-card__icon feedback-card__icon--processing" aria-hidden="true">
+            <span class="feedback-spinner"></span>
+        </div>
+        <p class="eyebrow">@Localizer["one_moment"]</p>
+        <h2 id="feedback-title">@Localizer["saving_attendance"]</h2>
+        <p class="feedback-card__message">@Localizer["saving_attendance_hint"]</p>
+    }
+    else if (FeedbackState == KioskFeedbackState.Ready)
+    {
+        <div class="feedback-card__icon" aria-hidden="true">
+            <RadzenIcon Icon="touch_app" />
+        </div>
+        <p class="eyebrow">@Localizer["scan_ready"]</p>
+        <h2 id="feedback-title">@Localizer["card_all_you_need"]</h2>
+        <p class="feedback-card__message">@Localizer["scan_ready_hint"]</p>
+    }
+    else if (Result is not null)
+    {
+        <div class="feedback-card__icon" aria-hidden="true">
+            <RadzenIcon Icon="@Icon" />
+        </div>
+        <p class="eyebrow">@Eyebrow</p>
+        <h2 id="feedback-title">@Headline</h2>
+        @if (!string.IsNullOrWhiteSpace(Result.DisplayName))
+        {
+            <p class="feedback-card__name">@Result.PrivacyName</p>
+        }
+        <p class="feedback-card__message">@Result.Message</p>
+        <div class="feedback-card__meta">
+            <span><RadzenIcon Icon="schedule" aria-hidden="true" /> @Result.OccurredAt.ToLocalTime().ToString("HH:mm")</span>
+            <span><RadzenIcon Icon="@LocalIcon" aria-hidden="true" /> @LocalStatus</span>
+        </div>
+    }
+</section>
+
+@code {
+    [Parameter]
+    public KioskFeedbackState FeedbackState { get; set; }
+
+    [Parameter]
+    public KioskRecordResult? Result { get; set; }
+
+    [Inject]
+    private IKioskLocalizer Localizer { get; set; } = default!;
+
+    private string Tone => FeedbackState switch
+    {
+        KioskFeedbackState.Synchronized => "positive",
+        KioskFeedbackState.WaitingForNetwork => "warning",
+        KioskFeedbackState.Failed or KioskFeedbackState.Rejected or KioskFeedbackState.Conflict => "critical",
+        KioskFeedbackState.Processing => "processing",
+        _ => "neutral"
+    };
+
+    private string Eyebrow => FeedbackState switch
+    {
+        KioskFeedbackState.Synchronized => Localizer["synchronized"],
+        KioskFeedbackState.WaitingForNetwork => Localizer["saved_locally"],
+        KioskFeedbackState.Unknown => Localizer["card_not_recognized_caps"],
+        KioskFeedbackState.Conflict => Localizer["needs_attention"],
+        KioskFeedbackState.Rejected => Localizer["not_recorded"],
+        _ => Localizer["scan_result"]
+    };
+
+    private string Headline => FeedbackState switch
+    {
+        KioskFeedbackState.Synchronized => Localizer["attendance_synchronized"],
+        KioskFeedbackState.WaitingForNetwork => Localizer["saved_on_kiosk"],
+        KioskFeedbackState.Unknown => Localizer["card_not_recognized"],
+        KioskFeedbackState.Conflict => Localizer["ask_for_help"],
+        KioskFeedbackState.Rejected => Localizer["attendance_not_recorded"],
+        _ => Localizer["scan_complete"]
+    };
+
+    private string Icon => FeedbackState switch
+    {
+        KioskFeedbackState.Synchronized => "check_circle",
+        KioskFeedbackState.WaitingForNetwork => "cloud_off",
+        KioskFeedbackState.Unknown => "help_outline",
+        KioskFeedbackState.Conflict or KioskFeedbackState.Rejected or KioskFeedbackState.Failed => "error_outline",
+        _ => "check_circle"
+    };
+
+    private string LocalIcon => Result?.IsStoredLocally == true ? "save" : "error_outline";
+
+    private string LocalStatus => Result?.IsStoredLocally == true
+        ? Result.IsSynchronized ? $"{Localizer["saved_on_kiosk"]} · {Localizer["synchronized"]}" : $"{Localizer["saved_on_kiosk"]} · {Localizer["checking"]}"
+        : Localizer["not_saved"];
+}

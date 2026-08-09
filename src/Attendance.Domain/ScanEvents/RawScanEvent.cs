@@ -1,3 +1,5 @@
+using Attendance.Domain.Cards;
+
 namespace Attendance.Domain.ScanEvents;
 
 public sealed class RawScanEvent
@@ -70,12 +72,17 @@ public sealed class RawScanEvent
             throw new ArgumentException("A card identifier is required.", nameof(cardIdentifier));
         }
 
+        if (occurredAt.Offset.TotalMinutes is < -840 or > 840)
+        {
+            throw new ArgumentOutOfRangeException(nameof(occurredAt), "Device offset must be within the supported UTC range.");
+        }
+
         return new RawScanEvent(
             id,
             siteId,
             terminalId,
             terminalSequence,
-            cardIdentifier.Trim().ToUpperInvariant(),
+            global::Attendance.Domain.Cards.CardIdentifier.Normalize(cardIdentifier),
             eventType,
             occurredAt,
             receivedAtUtc);

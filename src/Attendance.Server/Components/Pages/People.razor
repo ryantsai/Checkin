@@ -1,0 +1,249 @@
+@page "/people"
+@using System.ComponentModel.DataAnnotations
+@using Attendance.Application.Cards
+@using Attendance.Application.People
+@using Attendance.Application.Sites
+@using Attendance.Application.Authorization
+@using Microsoft.AspNetCore.Authorization
+
+@attribute [Authorize(Policy = AttendancePolicies.ManagePeople)]
+
+@inject IPeopleManagementService PeopleService
+@inject ISiteManagementService Sites
+@inject ICardAssignmentService CardAssignments
+@inject IAdminQueryService AdminQueries
+@inject AuthenticationStateProvider AuthenticationStateProvider
+@inject Attendance.Server.Features.Admin.Localization.AdminText T
+
+<PageTitle>@T["Page_People_Title"] · Checkin</PageTitle>
+
+<div class="admin-page-heading">
+    <div>
+        <div class="admin-kicker">@T["Page_People_Kicker"]</div>
+        <h1>@T["Page_People_Title"]</h1>
+        <p>@T["Page_People_Description"]</p>
+    </div>
+    <RadzenButton Text='@T["Action_Refresh"]' Icon="refresh" ButtonStyle="ButtonStyle.Light" Click="LoadAsync" Disabled="@loading" />
+</div>
+
+@if (!string.IsNullOrWhiteSpace(message))
+{
+    <div class="admin-alert @(messageIsError ? "admin-alert--error" : "admin-alert--success")" role="status">
+        <RadzenIcon Icon="@(messageIsError ? "error_outline" : "check_circle")" />
+        <span>@message</span>
+    </div>
+}
+
+<div class="admin-grid admin-grid--split">
+    <section class="admin-card admin-card--flush" aria-labelledby="people-heading">
+        <div class="admin-card__header" style="padding: 20px 20px 0;">
+            <div>
+                    <h2 class="admin-card__title" id="people-heading">@T["People_Directory"]</h2>
+                    <p class="admin-card__subtitle">@T["People_DirectorySubtitle"]</p>
+            </div>
+                <div style="min-width: 185px;"><RadzenTextBox @bind-Value="search" Placeholder='@T["People_SearchPlaceholder"]' Change="@(_ => SearchAsync())" aria-label='@T["People_SearchLabel"]' /></div>
+        </div>
+        @if (loading)
+        {
+            <div class="admin-empty"><RadzenProgressBar Value="100" ShowValue="false" Mode="ProgressBarMode.Indeterminate" /></div>
+        }
+        else if (employees.Count == 0)
+        {
+                <div class="admin-empty"><RadzenIcon Icon="group_off" />@T["People_Empty"]</div>
+        }
+        else
+        {
+            <RadzenDataGrid Data="@employees" TItem="EmployeeSummary" AllowPaging="true" PageSize="10" AllowSorting="true" AllowFiltering="false" Density="Density.Compact" aria-label="Employee directory">
+                <Columns>
+                    <RadzenDataGridColumn TItem="EmployeeSummary" Property="EmployeeNumber" Title="Employee">
+                        <Template Context="employee"><div class="admin-table__primary">@employee.EmployeeNumber</div><div class="admin-table__secondary">@employee.DisplayName</div></Template>
+                    </RadzenDataGridColumn>
+                    <RadzenDataGridColumn TItem="EmployeeSummary" Property="IsActive" Title="Status">
+                        <Template Context="employee"><span class="admin-status @(employee.IsActive ? "admin-status--success" : "admin-status--muted")">@(employee.IsActive ? "Active" : "Inactive")</span></Template>
+                    </RadzenDataGridColumn>
+                </Columns>
+            </RadzenDataGrid>
+        }
+    </section>
+
+    <div class="admin-panel-stack">
+            <section class="admin-card" aria-labelledby="new-employee-heading">
+            <div class="admin-card__header">
+                <div><h2 class="admin-card__title" id="new-employee-heading">@T["People_Add"]</h2><p class="admin-card__subtitle">@T["People_AddSubtitle"]</p></div>
+            </div>
+            <EditForm Model="employeeForm" OnValidSubmit="CreateEmployeeAsync">
+                <DataAnnotationsValidator />
+                <div class="admin-form-field"><label for="employee-number">@T["People_Number"]</label><RadzenTextBox id="employee-number" @bind-Value="employeeForm.EmployeeNumber" Name="EmployeeNumber" /><ValidationMessage For="@(() => employeeForm.EmployeeNumber)" /></div>
+                <div class="admin-form-field" style="margin-top: 12px;"><label for="employee-name">@T["People_Name"]</label><RadzenTextBox id="employee-name" @bind-Value="employeeForm.DisplayName" Name="DisplayName" /><ValidationMessage For="@(() => employeeForm.DisplayName)" /></div>
+                <RadzenButton Text='@T["People_Create"]' Icon="person_add" ButtonType="ButtonType.Submit" ButtonStyle="ButtonStyle.Primary" Style="margin-top: 15px;" Disabled="@saving" />
+            </EditForm>
+        </section>
+
+        <section class="admin-card" aria-labelledby="card-heading">
+            <div class="admin-card__header">
+                <div><h2 class="admin-card__title" id="card-heading">@T["People_Bind"]</h2><p class="admin-card__subtitle">@T["People_BindSubtitle"]</p></div>
+            </div>
+            <EditForm Model="cardForm" OnValidSubmit="AssignCardAsync">
+                <DataAnnotationsValidator />
+                <div class="admin-form-field"><label for="card-employee">@T["People_Employee"]</label><RadzenDropDown id="card-employee" @bind-Value="cardForm.EmployeeId" Data="@employees.Where(x => x.IsActive)" TextProperty="DisplayName" ValueProperty="Id" Placeholder='@T["People_Employee"]' Name="CardEmployee" /><ValidationMessage For="@(() => cardForm.EmployeeId)" /></div>
+                <div class="admin-form-field" style="margin-top: 12px;"><label for="card-site">@T["People_Site"]</label><RadzenDropDown id="card-site" @bind-Value="selectedSiteId" Data="@sites" TextProperty="Name" ValueProperty="Id" Placeholder='@T["People_Site"]' Name="CardSite" Change="@(_ => LoadAssignmentsAsync())" /></div>
+                <div class="admin-form-field" style="margin-top: 12px;"><label for="card-identifier">@T["People_CardIdentifier"]</label><RadzenTextBox id="card-identifier" @bind-Value="cardForm.CardIdentifier" Name="CardIdentifier" Placeholder='@T["People_CardPlaceholder"]' /><ValidationMessage For="@(() => cardForm.CardIdentifier)" /></div>
+                <div class="admin-form-field" style="margin-top: 12px;"><label for="effective-from">@T["People_EffectiveFrom"]</label><InputDate id="effective-from" @bind-Value="cardForm.EffectiveFrom" class="rz-inputtext" /></div>
+                <RadzenButton Text='@T["People_SaveBinding"]' Icon="link" ButtonType="ButtonType.Submit" ButtonStyle="ButtonStyle.Primary" Style="margin-top: 15px;" Disabled="@(saving || selectedSiteId == Guid.Empty)" />
+            </EditForm>
+        </section>
+    </div>
+</div>
+
+<section class="admin-card admin-card--flush" style="margin-top: 17px;" aria-labelledby="binding-heading">
+    <div class="admin-card__header" style="padding: 20px 20px 0;">
+            <div><h2 class="admin-card__title" id="binding-heading">@T["People_Bindings"]</h2><p class="admin-card__subtitle">@SelectedSiteLabel</p></div>
+    </div>
+    @if (selectedSiteId == Guid.Empty)
+    {
+            <div class="admin-empty"><RadzenIcon Icon="domain_disabled" />@T["People_ChooseSite"]</div>
+    }
+    else if (assignments.Count == 0)
+    {
+            <div class="admin-empty"><RadzenIcon Icon="credit_card_off" />@T["People_NoBindings"]</div>
+    }
+    else
+    {
+        <RadzenDataGrid Data="@assignments" TItem="AdminEmployeeCardRow" AllowPaging="true" PageSize="10" AllowSorting="true" AllowFiltering="false" Density="Density.Compact" aria-label="Effective card bindings">
+            <Columns>
+                <RadzenDataGridColumn TItem="AdminEmployeeCardRow" Property="EmployeeLabel" Title='@T["People_Employee"]' />
+                <RadzenDataGridColumn TItem="AdminEmployeeCardRow" Property="CardIdentifier" Title='@T["People_CardIdentifier"]' />
+                <RadzenDataGridColumn TItem="AdminEmployeeCardRow" Property="EffectiveFromUtc" Title='@T["People_EffectiveFrom"]'><Template Context="assignment">@assignment.EffectiveFromUtc.ToLocalTime().ToString("g")</Template></RadzenDataGridColumn>
+                <RadzenDataGridColumn TItem="AdminEmployeeCardRow" Property="EffectiveToUtc" Title='@T["People_EffectiveTo"]'><Template Context="assignment">@(assignment.EffectiveToUtc?.ToLocalTime().ToString("g") ?? T["People_OpenEnded"].Value)</Template></RadzenDataGridColumn>
+            </Columns>
+        </RadzenDataGrid>
+    }
+</section>
+
+@code {
+    private IReadOnlyCollection<EmployeeSummary> employees = [];
+    private IReadOnlyCollection<SiteSummary> sites = [];
+    private IReadOnlyCollection<AdminEmployeeCardRow> assignments = [];
+    private string search = string.Empty;
+    private Guid selectedSiteId;
+    private bool loading = true;
+    private bool saving;
+    private string? message;
+    private bool messageIsError;
+    private EmployeeForm employeeForm = new();
+    private CardForm cardForm = new();
+
+    private string SelectedSiteLabel => sites.FirstOrDefault(x => x.Id == selectedSiteId)?.Name ?? T["People_NoSite"].Value;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        loading = true;
+        try
+        {
+            sites = await Sites.ListSitesAsync(false, CancellationToken.None);
+            selectedSiteId = selectedSiteId == Guid.Empty ? sites.FirstOrDefault()?.Id ?? Guid.Empty : selectedSiteId;
+            await SearchAsync();
+            await LoadAssignmentsAsync();
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            SetMessage(T["People_ErrorLoad"].Value, true);
+        }
+        finally
+        {
+            loading = false;
+        }
+    }
+
+    private async Task SearchAsync()
+    {
+        employees = await PeopleService.SearchEmployeesAsync(search, false, 200, CancellationToken.None);
+    }
+
+    private async Task LoadAssignmentsAsync()
+    {
+        if (selectedSiteId == Guid.Empty)
+        {
+            assignments = [];
+            return;
+        }
+
+        assignments = await AdminQueries.ListCardAssignmentsAsync(selectedSiteId, CancellationToken.None);
+    }
+
+    private async Task CreateEmployeeAsync()
+    {
+        saving = true;
+        try
+        {
+            var result = await PeopleService.CreateEmployeeAsync(employeeForm.EmployeeNumber, employeeForm.DisplayName, await ActorAsync(), CancellationToken.None);
+            employeeForm = new();
+            await SearchAsync();
+            SetMessage($"{result.DisplayName} was added to the directory.", false);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            SetMessage(T["People_ErrorCreate"].Value, true);
+        }
+        finally
+        {
+            saving = false;
+        }
+    }
+
+    private async Task AssignCardAsync()
+    {
+        saving = true;
+        try
+        {
+            await CardAssignments.AssignAsync(
+                cardForm.CardIdentifier,
+                cardForm.EmployeeId,
+                selectedSiteId,
+                new DateTimeOffset(cardForm.EffectiveFrom, TimeZoneInfo.Local.GetUtcOffset(cardForm.EffectiveFrom)).ToUniversalTime(),
+                null,
+                await ActorAsync(),
+                CancellationToken.None);
+            cardForm = new();
+            await LoadAssignmentsAsync();
+            SetMessage(T["People_Saved"].Value, false);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            SetMessage(T["People_ErrorBind"].Value, true);
+        }
+        finally
+        {
+            saving = false;
+        }
+    }
+
+    private async Task<string> ActorAsync()
+    {
+        var state = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+        return state.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value
+            ?? state.User.Identity?.Name
+            ?? "admin-ui";
+    }
+
+    private void SetMessage(string value, bool isError)
+    {
+        message = value;
+        messageIsError = isError;
+    }
+
+    private sealed class EmployeeForm
+    {
+        [Required, StringLength(64)] public string EmployeeNumber { get; set; } = string.Empty;
+        [Required, StringLength(200)] public string DisplayName { get; set; } = string.Empty;
+    }
+
+    private sealed class CardForm
+    {
+        [Required] public Guid EmployeeId { get; set; }
+        [Required, StringLength(128)] public string CardIdentifier { get; set; } = string.Empty;
+        public DateTime EffectiveFrom { get; set; } = DateTime.Now;
+    }
+}

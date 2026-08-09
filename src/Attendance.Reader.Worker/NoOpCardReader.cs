@@ -7,6 +7,8 @@ internal sealed class NoOpCardReader(ILogger<NoOpCardReader> logger) : ICardRead
 {
     public string Name => "Unconfigured PC/SC reader";
 
+    public ReaderConnectionState ConnectionState => ReaderConnectionState.Disconnected;
+
     public async IAsyncEnumerable<CardObservation> WatchAsync(
         [EnumeratorCancellation] CancellationToken cancellationToken)
     {

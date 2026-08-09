@@ -1,7 +1,304 @@
-﻿@page "/"
+@page "/"
+@implements IAsyncDisposable
+@using Attendance.Kiosk.Services
 
-<PageTitle>Home</PageTitle>
+<PageTitle>@Localizer["page_title"]</PageTitle>
 
-<h1>Hello, world!</h1>
+<div class="kiosk-shell">
+    <header class="kiosk-header">
+        <a class="brand-lockup" href="/" aria-label="@Localizer["back_to_checkin"]">
+            <span class="brand-mark" aria-hidden="true"><RadzenIcon Icon="how_to_reg" /></span>
+            <span>
+                <strong>CHECKPOINT</strong>
+                <small>@Localizer["attendance_kiosk"]</small>
+            </span>
+        </a>
+        <div class="header-actions">
+            <time class="kiosk-clock" datetime="@CurrentTime.ToString("O")">@CurrentTime.ToString("ddd, MMM d · HH:mm")</time>
+            <label class="language-picker">
+                <span class="sr-only">@Localizer["language"]</span>
+                <select value="@Localizer.LanguageCode" @onchange="ChangeLanguage" aria-label="@Localizer["language"]">
+                    <option value="en">@Localizer["language_en"]</option>
+                    <option value="zh-TW">@Localizer["language_zh_tw"]</option>
+                    <option value="ja-JP">@Localizer["language_ja_jp"]</option>
+                </select>
+            </label>
+            <RadzenButton ButtonStyle="ButtonStyle.Light" Icon="person_search" Text="@Localizer["manual_entry"]" aria-label="@Localizer["manual_entry"]" Click="ToggleManualEntry" Disabled="@IsBlocked" />
+        </div>
+    </header>
 
-Welcome to your new app.
+    <StatusStrip Status="Session.Status" ConnectionState="Session.ConnectionState" />
+
+    <main class="kiosk-content" aria-labelledby="kiosk-title">
+        <section class="hero-column">
+            <div class="tap-panel @(Session.FeedbackState == KioskFeedbackState.Processing ? "tap-panel--processing" : string.Empty)" aria-describedby="tap-hint">
+                <div class="tap-panel__halo" aria-hidden="true"></div>
+                <div class="tap-panel__icon" aria-hidden="true"><RadzenIcon Icon="contactless" /></div>
+                <p class="eyebrow">@Localizer["check_in_out"]</p>
+                <h1 id="kiosk-title">@Localizer["tap_card"]</h1>
+                <p id="tap-hint">@Localizer["tap_hint"]</p>
+                @if (Session.IsTestMode)
+                {
+                    <RadzenButton class="test-button" ButtonStyle="ButtonStyle.Secondary" Icon="science" Text="@Localizer["simulate_card"]" Click="SimulateCard" Disabled="@(Session.FeedbackState == KioskFeedbackState.Processing)" />
+                }
+            </div>
+
+            <ScanFeedback @key="Localizer.LanguageCode" FeedbackState="Session.FeedbackState" Result="Session.LastResult" />
+        </section>
+
+        <aside class="operator-column" aria-label="@Localizer["kiosk_information"]">
+            <section class="operator-card">
+                <div class="operator-card__heading">
+                    <div>
+                        <p class="eyebrow">@Localizer["today"]</p>
+                        <h2>@Localizer["at_a_glance"]</h2>
+                    </div>
+                    <span class="status-dot status-dot--@ConnectionTone" aria-hidden="true"></span>
+                </div>
+                <dl class="metric-list">
+                    <div>
+                        <dt>@Localizer["reader"]</dt>
+                        <dd>@ReaderSummary</dd>
+                    </div>
+                    <div>
+                        <dt>@Localizer["queue"]</dt>
+                        <dd>@(Session.Status.PendingCount == 0 ? Localizer["clear"] : Localizer.Format("queue_waiting", Session.Status.PendingCount))</dd>
+                    </div>
+                    <div>
+                        <dt>@Localizer["roster"]</dt>
+                        <dd>@RosterSummary</dd>
+                    </div>
+                </dl>
+            </section>
+
+            <section class="privacy-card">
+                <RadzenIcon Icon="lock" aria-hidden="true" />
+                <div>
+                    <strong>@Localizer["private_by_default"]</strong>
+                    <p>@Localizer["private_hint"]</p>
+                </div>
+            </section>
+
+            <div class="operator-actions">
+                <RadzenButton ButtonStyle="ButtonStyle.Secondary" Icon="sync" Text="@Localizer["sync_roster"]" Click="SyncRoster" Disabled="@(IsRefreshing || IsSyncingRoster || IsBlocked)" />
+                <RadzenButton ButtonStyle="ButtonStyle.Light" Icon="refresh" Text="@Localizer["refresh_status"]" Click="Refresh" Disabled="@IsRefreshing" />
+            </div>
+            @if (!string.IsNullOrWhiteSpace(RosterSyncMessage))
+            {
+                <p class="roster-sync-message" role="status"><RadzenIcon Icon="@(RosterSyncSucceeded ? "check_circle" : "info")" aria-hidden="true" /> @RosterSyncMessage</p>
+            }
+        </aside>
+    </main>
+
+    @if (ShowBlockingState)
+    {
+        <section class="blocking-state" role="alert" aria-labelledby="blocking-title">
+            <div class="blocking-state__inner">
+                <div class="state-icon state-icon--@ConnectionTone" aria-hidden="true"><RadzenIcon Icon="@BlockingIcon" /></div>
+                <p class="eyebrow">KIOSK STATUS</p>
+                <h2 id="blocking-title">@BlockingHeadline</h2>
+                <p>@BlockingMessage</p>
+                @if (Session.ConnectionState == KioskConnectionState.UpgradeRequired)
+                {
+                    <p class="blocking-state__hint">@Localizer["reader_update_hint"]</p>
+                }
+                <RadzenButton ButtonStyle="ButtonStyle.Primary" Icon="refresh" Text="@Localizer["try_again"]" Click="Refresh" Disabled="@IsRefreshing" />
+            </div>
+        </section>
+    }
+
+    @if (ShowManualEntry)
+    {
+        <div class="manual-backdrop" aria-hidden="true"></div>
+        <ManualEntryPanel @key="Localizer.LanguageCode" Employees="Session.Employees" Selected="SelectedEmployee" ErrorMessage="@Session.RosterError"
+                           IsBusy="@(Session.FeedbackState == KioskFeedbackState.Processing)" OnSearch="SearchRoster"
+                           OnSelect="SelectEmployee" OnRecord="RecordManual" OnClose="CloseManualEntry" />
+    }
+
+    <div class="sr-only" role="status" aria-live="polite" aria-atomic="true">@Announcement</div>
+</div>
+
+@code {
+    [Inject]
+    private KioskSession Session { get; set; } = default!;
+
+    [Inject]
+    private IKioskLocalizer Localizer { get; set; } = default!;
+
+    private bool ShowManualEntry { get; set; }
+
+    private bool IsRefreshing { get; set; }
+
+    private bool IsSyncingRoster { get; set; }
+
+    private bool RosterSyncSucceeded { get; set; }
+
+    private string? RosterSyncMessage { get; set; }
+
+    private KioskEmployee? SelectedEmployee { get; set; }
+
+    private DateTimeOffset CurrentTime { get; set; } = DateTimeOffset.Now;
+
+    private string Announcement { get; set; } = string.Empty;
+
+    private bool IsBlocked => Session.ConnectionState is KioskConnectionState.ServiceUnavailable
+        or KioskConnectionState.Disconnected
+        or KioskConnectionState.ReaderUnavailable
+        or KioskConnectionState.StorageUnavailable
+        or KioskConnectionState.UpgradeRequired;
+
+    private bool ShowBlockingState => IsBlocked && !Session.IsTestMode;
+
+    private string ConnectionTone => Session.ConnectionState switch
+    {
+        KioskConnectionState.Ready => "positive",
+        KioskConnectionState.Degraded or KioskConnectionState.Pairing => "warning",
+        _ => "critical"
+    };
+
+    private string ReaderSummary => !Session.Status.ServiceReachable
+        ? Localizer["service_unavailable"]
+        : Session.Status.ReaderConnected ? Localizer["connected"] : Localizer["not_connected"];
+
+    private string RosterSummary => !Session.Status.RosterReady
+        ? Localizer["needs_refresh"]
+        : Session.Status.RosterVersion ?? Localizer["ready"];
+
+    private string BlockingHeadline => Session.ConnectionState switch
+    {
+        KioskConnectionState.ReaderUnavailable => Localizer["reader_not_connected"],
+        KioskConnectionState.StorageUnavailable => Localizer["storage_unavailable"],
+        KioskConnectionState.UpgradeRequired => Localizer["reader_update_required"],
+        _ => Localizer["reader_unavailable"]
+    };
+
+    private string BlockingMessage => Session.ConnectionState switch
+    {
+        KioskConnectionState.ReaderUnavailable => Localizer["reader_not_connected_message"],
+        KioskConnectionState.StorageUnavailable => Localizer["storage_unavailable_message"],
+        KioskConnectionState.UpgradeRequired => Localizer["reader_update_message"],
+        _ => Localizer["reader_unavailable_message"]
+    };
+
+    private string BlockingIcon => Session.ConnectionState switch
+    {
+        KioskConnectionState.ReaderUnavailable => "sensors_off",
+        KioskConnectionState.StorageUnavailable => "storage",
+        KioskConnectionState.UpgradeRequired => "system_update_alt",
+        _ => "portable_wifi_off"
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        await Localizer.InitializeAsync();
+        Localizer.Changed += HandleLocalizerChanged;
+        Session.StateChanged += HandleSessionChanged;
+        await Session.StartAsync();
+        CurrentTime = DateTimeOffset.Now;
+        Announcement = ConnectionAnnouncement;
+    }
+
+    private void HandleSessionChanged()
+    {
+        Announcement = Session.LastResult?.Message ?? ConnectionAnnouncement;
+        _ = InvokeAsync(StateHasChanged);
+    }
+
+    private void HandleLocalizerChanged()
+    {
+        Announcement = ConnectionAnnouncement;
+        _ = InvokeAsync(StateHasChanged);
+    }
+
+    private string ConnectionAnnouncement => Session.ConnectionState switch
+    {
+        KioskConnectionState.Ready => Localizer["status_ready"],
+        KioskConnectionState.Degraded => Localizer["status_degraded"],
+        KioskConnectionState.Pairing => Localizer["status_pairing"],
+        KioskConnectionState.ReaderUnavailable => Localizer["status_reader_unavailable"],
+        KioskConnectionState.StorageUnavailable => Localizer["status_storage_unavailable"],
+        KioskConnectionState.UpgradeRequired => Localizer["status_upgrade_required"],
+        _ => Localizer["status_discovering"]
+    };
+
+    private async Task ToggleManualEntry()
+    {
+        ShowManualEntry = !ShowManualEntry;
+        SelectedEmployee = null;
+        if (ShowManualEntry && !Session.RosterLoaded)
+        {
+            await Session.SearchRosterAsync(string.Empty);
+        }
+    }
+
+    private async Task SearchRoster(string search) => await Session.SearchRosterAsync(search);
+
+    private Task SelectEmployee(KioskEmployee employee)
+    {
+        SelectedEmployee = employee;
+        return Task.CompletedTask;
+    }
+
+    private async Task RecordManual(KioskAttendanceAction action)
+    {
+        if (SelectedEmployee is null)
+        {
+            return;
+        }
+
+        await Session.RecordManualAsync(SelectedEmployee, action);
+        SelectedEmployee = null;
+    }
+
+    private Task CloseManualEntry()
+    {
+        ShowManualEntry = false;
+        SelectedEmployee = null;
+        return Task.CompletedTask;
+    }
+
+    private async Task SimulateCard() => await Session.SimulateCardAsync();
+
+    private async Task Refresh()
+    {
+        IsRefreshing = true;
+        try
+        {
+            await Session.RefreshAsync();
+            await Session.SearchRosterAsync(string.Empty);
+        }
+        finally
+        {
+            IsRefreshing = false;
+        }
+    }
+
+    private async Task SyncRoster()
+    {
+        IsSyncingRoster = true;
+        RosterSyncMessage = null;
+        RosterSyncSucceeded = false;
+        try
+        {
+            await Session.TriggerRosterSyncAsync();
+            RosterSyncSucceeded = Session.RosterError is null;
+            RosterSyncMessage = Session.RosterError ?? Localizer["roster_sync_requested"];
+        }
+        finally
+        {
+            IsSyncingRoster = false;
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        Localizer.Changed -= HandleLocalizerChanged;
+        Session.StateChanged -= HandleSessionChanged;
+        await Session.DisposeAsync();
+    }
+
+    private async Task ChangeLanguage(ChangeEventArgs args)
+    {
+        await Localizer.SetLanguageAsync(args.Value?.ToString() ?? "en");
+    }
+}

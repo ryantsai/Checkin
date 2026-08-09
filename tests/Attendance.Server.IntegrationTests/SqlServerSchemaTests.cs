@@ -31,4 +31,18 @@ public sealed class SqlServerSchemaTests
 
         Assert.True(await dbContext.Database.CanConnectAsync());
     }
+
+    [Fact]
+    public void Attendance_model_contains_immutable_scan_and_projection_tables()
+    {
+        var options = new DbContextOptionsBuilder<AttendanceDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString())
+            .Options;
+        using var dbContext = new AttendanceDbContext(options);
+
+        Assert.NotNull(dbContext.Model.FindEntityType(typeof(Attendance.Domain.ScanEvents.RawScanEvent)));
+        Assert.NotNull(dbContext.Model.FindEntityType(typeof(Attendance.Domain.Attendance.AttendanceSession)));
+        Assert.NotNull(dbContext.Model.FindEntityType(typeof(Attendance.Domain.Attendance.AttendanceProjectionWorkItem)));
+        Assert.NotNull(dbContext.Model.FindEntityType(typeof(Attendance.Domain.Auditing.AuditEntry)));
+    }
 }

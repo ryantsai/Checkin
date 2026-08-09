@@ -1,146 +1,106 @@
 # Reader service design
 
-**State:** Target design; host/schema/API shell implemented
+**State:** Development vertical slice implemented; production hardware and security controls pending
+**Last reviewed:** 2026-08-10
 
 ## 1. Responsibilities
 
-`Attendance.Reader.Worker` is the trusted local mediator between hardware, kiosk, and central server. It:
+`Attendance.Reader.Worker` is the local mediator between a card-reader adapter, kiosk, SQLite, and the central server. It:
 
-- Runs as a Windows Service.
-- Discovers and monitors the configured reader.
-- Converts hardware observations into durable local events.
-- Allocates terminal sequence numbers.
-- Owns the SQLite pending queue and roster cache.
-- Publishes committed local results to paired kiosk clients.
-- Synchronizes events and roster with the central server.
-- Exposes actionable local health without exposing secrets/PII.
+- runs as a Windows-service-compatible ASP.NET Core host;
+- converts adapter observations into durable local events;
+- allocates terminal sequences and owns scan/manual queues and roster cache;
+- publishes committed card outcomes over SignalR;
+- synchronizes scans, manual entries, and roster changes;
+- exposes safe loopback status and operator actions.
 
-It does not derive final attendance sessions or host administrative business workflows.
+It does not own authoritative employee/card history or final central attendance policy.
 
-## 2. Internal components
+## 2. Implemented components
 
-| Component | Responsibility |
+| Component | Current implementation |
 | --- | --- |
-| Reader adapter | Reader discovery, reconnect, card observation, canonical raw bytes/type. |
-| Scan recorder | Validate/normalize, duplicate policy, transactionally sequence and insert. |
-| Local event publisher | Publish only after commit; maintain reconnect snapshot/recent outcomes. |
-| Queue repository | Lease/select batches and persist outcomes/attempt scheduling. |
-| Sync worker | Typed HTTP client, terminal auth, retry/backoff, response handling. |
-| Roster worker | Cursor/snapshot download and transactional activation. |
-| Health service | Aggregate service, DB, reader, credential, central, queue, and roster state. |
-| Local API/pairing | Loopback status, pairing, version, SignalR stream. |
+| Reader adapter | `ICardReader` with `SimulatedCardReader` (`CardReader:Mode=Test`), `NoOpCardReader` (`None`), and `UnavailablePcscReader` (`Pcsc`). PC/SC currently reports disconnected until a model/library is qualified. |
+| Scan recorder | `ScanRecorder` normalizes identifiers, validates terminal configuration, applies a reader/identifier/time duplicate window, transactionally updates `TerminalSequenceStates` and inserts `QueuedScanEvents`, then publishes `CardPresentedMessage`. |
+| Queue repository | `ReaderQueueRepository` leases ordered scans/manual entries, persists attempts/next-attempt/lease expiry, reclaims expired leases, applies accepted/duplicate/rejected/conflict outcomes, and reports queue age/count. |
+| Synchronization workers | `ScanEventsSyncWorker`, `ManualAttendanceSyncWorker`, and `RosterSyncWorker` use typed HTTP clients, bounded batches, retry/backoff, and `ReaderSyncHealth`. |
+| Roster cache | `ReaderRosterRepository` applies full snapshots or cursor deltas/tombstones in a SQLite transaction, stores cursor/version/expiry, searches active assignments, and resolves a card for local feedback. |
+| Local API | `GET /health/live`; `/api/v1/reader/status`, `/roster`, `/roster/sync`, `/manual-attendance` (alias `/manual-entry`), and `/test/cards`. Middleware rejects non-loopback/disallowed hosts and origins; API/SignalR paths share an optional pairing-token filter. |
+| Event stream | SignalR `/hubs/card-events`, event name `cardPresented`, schema version `1`; publisher broadcasts after local commit. Client audience pairing is not yet restricted. |
+| Health | `ReaderStatusService` reports `ReadyToRecord`, storage writable, reader state, queue counts/age, central sync state, roster state/cursor/expiry, protocol version, and generation time. `/health/live` is liveness only. |
 
 ## 3. Card reader abstraction
-
-Current interface:
 
 ```csharp
 public interface ICardReader
 {
     string Name { get; }
+    ReaderConnectionState ConnectionState { get; }
     IAsyncEnumerable<CardObservation> WatchAsync(CancellationToken cancellationToken);
 }
 ```
 
-Before production, the adapter contract may need structured card technology, reader identifier, raw/canonical identifiers, reader state events, and diagnostics. Avoid exposing vendor objects above the adapter boundary.
+`CardObservation` carries the card identifier, adapter reader name, observed timestamp with offset, card technology, and optional reader instance ID. No vendor/PC/SC types cross this boundary. The test adapter exposes `SimulateCardAsync` through DI and the local test-card route; it uses a bounded channel and deterministic observations for development/tests.
 
-Provide two implementations:
+The PC/SC project currently contains an explicit unavailable implementation. A production adapter, supported reader list, reconnect behavior, and driver/library license are blocked on OD-02.
 
-- Qualified PC/SC/vendor adapter.
-- Deterministic simulated adapter controllable in development/tests.
+## 4. Scan transaction and publication
 
-## 4. Scan transaction
+`ScanRecorder.RecordObservationAsync`:
 
-One SQLite transaction should:
+1. normalizes and validates the identifier and configured terminal/site;
+2. suppresses a duplicate observation from the same reader/card inside the configured window;
+3. opens a SQLite transaction, loads/creates durable sequence state, increments the next sequence, and inserts a pending event;
+4. commits before recording the duplicate key or publishing;
+5. resolves a local roster assignment and sends a masked `CardPresentedMessage` with `IsStoredLocally=true`.
 
-1. Load/update durable terminal sequence state.
-2. Insert the normalized queued event with `Pending` status.
-3. Commit.
+Storage failure returns a failure result and never publishes a recorded message. The terminal sequence is not an in-memory counter, but write serialization and SQLite crash/disk/busy behavior still need production tests.
 
-Only after commit may the service publish `IsStoredLocally=true`. If commit fails, kiosk gets a blocking storage failure and the service logs safe correlation information.
-
-Sequence allocation must not rely on in-memory counters. Restoring SQLite must not cause sequence reuse below the central high-water mark.
+Manual kiosk entries follow the same local write gate into `QueuedManualAttendances`; they carry a stable local ID, employee/site/action/reason, and are uploaded independently.
 
 ## 5. Duplicate observation
 
-Reader bounce and deliberate repeated taps are distinct from network re-delivery. The approved policy must define:
+The current `DuplicateObservationPolicy` keys reader name plus normalized card identifier and compares observed UTC times inside `CardReader:DuplicateObservationWindow` (default two seconds). A key is recorded only after the SQLite event transaction commits, so a failed commit can be retried. Suppressed observations are not raw evidence. Central attendance derivation applies its own site policy duplicate window; these two policies require an approved relationship and per-site override decision.
 
-- Key: normalized card + reader + time window.
-- Whether suppressed observations are still raw evidence.
-- Whether unknown cards use the same window.
-- UI behavior and metrics.
-- Site override rules.
+## 6. Queue leasing and synchronization
 
-Implement this as a testable policy using `TimeProvider`, not ad hoc delay logic in the adapter callback.
+- One worker loop per queue/database is registered by default.
+- Scans are ordered by terminal sequence; manual entries by occurrence time.
+- Leases have an expiry and are reclaimed on the next scan-sync iteration.
+- Retryable transport failures (timeouts, 408, 429, 5xx) return rows to pending with a backoff/`Retry-After`; terminal outcomes are persisted and not retried automatically.
+- Central processing is at least once and idempotent by event ID and terminal sequence.
+- Local outcome updates and crash recovery need fault-injection tests; no automatic purge of pending rows exists.
 
-## 6. Queue leasing and concurrency
+## 7. Roster synchronization
 
-- One sync loop per local database by default.
-- Select ordered eligible rows in bounded batches.
-- Mark with lease ID/expiry transactionally.
-- Reclaim expired leases after crash.
-- Apply all results idempotently; terminal outcomes are not retried automatically.
-- Use async database/HTTP calls and honor cancellation.
+The reader sends its configured terminal ID and current cursor to `GET /api/v1/sync/roster`. The server returns a full snapshot when no/invalid cursor is supplied, or ordered upserts/tombstones after a numeric site cursor. The repository validates terminal/site identity and card/employee identifiers, updates active assignments and state metadata in one SQLite transaction, and only then advances the cursor. Refresh runs every 15 minutes by default and can be requested through `POST /api/v1/reader/roster/sync`.
 
-SQLite configuration should explicitly set busy timeout and journal/synchronous modes after durability/performance qualification. Do not weaken durability solely for throughput.
+The local `/api/v1/reader/roster?search=&limit=` route returns active assignment display data for the kiosk. The cache is a read-optimized replica; it is not the central source of truth.
 
-## 7. Local API
+## 8. Local API and pairing
 
-The service uses `Microsoft.NET.Sdk.Web` so it can host minimal HTTP endpoints and SignalR while remaining Windows-service compatible.
+The host validates every configured `Urls` value as loopback and exposes HTTP by default at `http://127.0.0.1:47621`. Middleware rejects requests whose Host is not in the local allowlist or whose Origin is not an exact configured origin; CORS uses the same canonical origin set. If `LocalApi:PairingToken` is configured, `/api/v1/reader` and `/hubs/card-events` require `X-Reader-Pairing-Token`; appsettings currently leaves it unset and the kiosk client does not send it. Short-lived pairing/session credentials, SignalR audience restriction, request limits, and loopback HTTPS/certificate trust are not complete. State-changing test/manual routes must not be exposed beyond an explicitly paired kiosk in production.
 
-Rules:
+## 9. Configuration sections
 
-- Bind loopback only.
-- Validate Host and Origin.
-- Require pairing/session authorization for production event/status details.
-- Apply request limits and avoid state-changing anonymous routes.
-- Version routes/messages.
-- Return safe structured status rather than raw exceptions/configuration.
+Typed, startup-validated sections are `Storage`, `Terminal`, `CardReader`, `LocalApi`, `RemoteServer`, and `Logging`; `Urls` is separately checked for loopback. `Storage:DatabaseFile` must be relative and cannot traverse parents. `TerminalId` and `SiteId` are required. Card-reader mode is `None`, `Test`, or `Pcsc`. Remote URL, batch size, timeout, and lease limits are bounded. Terminal credentials must move out of ordinary appsettings before staging.
 
-## 8. Configuration
+## 10. Windows service and files
 
-Current sections are `Urls`, `Storage`, `LocalApi`, `CardReader`, `RemoteServer`, and `Logging`. Move to validated typed options. Terminal identity and secrets must be stored separately from ordinary appsettings before production.
+- Service display name: `Attendance Card Reader`; NSIS service key: `AttendanceCardReader`.
+- Development data root defaults to LocalAppData; non-development defaults to CommonApplicationData. The checked-in `Storage:DatabaseFile` is `Attendance/reader.db`.
+- The installer currently creates an automatic LocalSystem service and removes only its Program Files directory on uninstall; service recovery, restrictive ACLs, signing, config/enrollment, and rollback remain open.
 
-## 9. Windows service and files
+## 11. Health model
 
-- Current service name: `Attendance Card Reader`; NSIS service key: `AttendanceCardReader`.
-- Production data root under common application data.
-- Installer must create restrictive ACLs, preserve the data directory, and install signed binaries/configuration.
-- Service recovery actions, delayed automatic start, shutdown timeout, and update rollback remain to be defined.
-- LocalSystem is current accepted scaffold but requires least-privilege review.
+Liveness (`/health/live`) proves the host responds. `ReaderStatusService.ReadyToRecord` additionally requires a writable SQLite connection and a connected adapter. Central reachability, queue backlog, and roster freshness are reported as separate degraded dimensions; a central outage does not by itself block local capture while SQLite and the reader are ready. Credential state is not currently included in the status snapshot.
 
-## 10. Health model
+## 12. Required tests before production
 
-### Liveness
-
-Process/event loop responds. It should not fail because the central network or reader is temporarily unavailable.
-
-### Readiness
-
-Ready to record requires SQLite writable, sequence state valid, compatible schema, and configured reader connected. Central synchronization and roster freshness are separate degraded dimensions.
-
-Expose safe fields such as:
-
-- Service/protocol/software version.
-- Reader connected/name category.
-- Database writable/schema version.
-- Pending count/oldest age/conflict count.
-- Last successful sync/roster refresh.
-- Credential state and central reachability category.
-
-## 11. Current implementation delta
-
-Implemented: Windows service host integration, loopback URL, allowed-origin configuration, SQLite context/migration/startup migration, status/liveness endpoints, SignalR hub, no-op reader. Not implemented: components in sections 2–10 beyond shells, terminal sequence persistence, pairing/auth, real PC/SC, queue workflow, sync/roster workers, rich readiness, service recovery/signing/update.
-
-## 12. Required tests
-
-- Adapter disconnect/reconnect and cancellation.
-- Atomic sequence+insert, parallel observations, disk/full/busy failures.
-- Publish-after-commit ordering.
-- Crash after server commit and before local outcome commit.
-- Lease expiry/reclamation.
-- Large backlog and bounded memory.
-- Reader/DB/credential/central health matrix.
-- Origin/pairing/loopback binding.
-- Migration upgrade with pending/conflict events.
-- NSIS install/upgrade/uninstall and service recovery.
+- Qualified adapter disconnect/reconnect, cancellation, and card technology mapping.
+- Parallel observations, SQLite busy/full, service crash/restart, sequence high-water recovery, and publish-after-commit ordering.
+- Lease expiry/reclamation and crash after central commit before local outcome update.
+- Roster full/delta/tombstone/expiry transaction failures and queue preservation.
+- Origin/Host/pairing/loopback binding and SignalR audience tests.
+- API credential, site-bound manual entry, payload limits, idempotency, conflict, and retry tests.
+- NSIS install/upgrade/uninstall, service recovery, ACL, and signed-artifact tests.

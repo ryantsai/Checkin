@@ -1,25 +1,106 @@
-﻿@inherits LayoutComponentBase
+@inherits LayoutComponentBase
+@implements IDisposable
 
 <RadzenComponents />
 
-<div class="page">
-    <div class="sidebar">
+@inject Attendance.Server.Features.Admin.Localization.AdminCultureService Culture
+@inject Attendance.Server.Features.Admin.Localization.AdminText T
+
+<div class="admin-shell">
+    <aside class="admin-sidebar">
         <NavMenu />
-    </div>
+    </aside>
 
-    <main>
-        <div class="top-row px-4">
-            <a href="https://learn.microsoft.com/aspnet/core/" target="_blank">About</a>
-        </div>
+    <main class="admin-main">
+        <header class="admin-topbar">
+            <div class="admin-topbar__context">
+                <span class="admin-topbar__eyebrow">@T["Top_Operations"]</span>
+                <span class="admin-topbar__title">@T["Top_ControlRoom"]</span>
+            </div>
+            <div class="admin-topbar__actions">
+                <label class="admin-locale" for="admin-locale"><span class="sr-only">@T["Locale_Label"]</span>
+                    <select id="admin-locale" value="@Culture.CurrentCultureName" @onchange="ChangeCultureAsync" aria-label='@T["Locale_Label"]'>
+                        <option value="en-US">@T["Locale_English"]</option>
+                        <option value="zh-TW">@T["Locale_Chinese"]</option>
+                        <option value="ja-JP">@T["Locale_Japanese"]</option>
+                    </select>
+                </label>
+            </div>
+            <AuthorizeView>
+                <Authorized>
+                    <div class="admin-user-chip" aria-label="Signed in account">
+                        <span class="admin-user-chip__avatar" aria-hidden="true">@Initials(context.User.Identity?.Name)</span>
+                        <span class="admin-user-chip__name">@context.User.Identity?.Name</span>
+                        <NavLink class="admin-user-chip__link" href="Account/Manage" aria-label="Open account settings">
+                            <RadzenIcon Icon="settings" />
+                        </NavLink>
+                    </div>
+                </Authorized>
+                <NotAuthorized>
+                    <NavLink class="admin-login-link" href="Account/Login">@T["Top_SignIn"]</NavLink>
+                </NotAuthorized>
+            </AuthorizeView>
+        </header>
 
-        <article class="content px-4">
+        <article class="admin-content">
             @Body
         </article>
     </main>
 </div>
 
 <div id="blazor-error-ui" data-nosnippet>
-    An unhandled error has occurred.
+    <span>Something went wrong while loading this view.</span>
     <a href="." class="reload">Reload</a>
-    <span class="dismiss">🗙</span>
+    <button class="dismiss" type="button" aria-label="Dismiss">×</button>
 </div>
+
+@code {
+    private bool cultureInitialized;
+
+    protected override void OnInitialized()
+    {
+        Culture.CultureChanged += OnCultureChanged;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender || cultureInitialized)
+        {
+            return;
+        }
+
+        cultureInitialized = true;
+        try
+        {
+            await Culture.InitializeAsync();
+            await InvokeAsync(StateHasChanged);
+        }
+        catch (InvalidOperationException)
+        {
+        }
+    }
+
+    private async Task ChangeCultureAsync(ChangeEventArgs args)
+    {
+        if (args.Value is string cultureName)
+        {
+            await Culture.SetCultureAsync(cultureName);
+            await InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private void OnCultureChanged() => InvokeAsync(StateHasChanged);
+
+    public void Dispose() => Culture.CultureChanged -= OnCultureChanged;
+
+    private static string Initials(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return "?";
+        }
+
+        var parts = value.Split([' ', '@', '.', '_', '-'], StringSplitOptions.RemoveEmptyEntries);
+        return string.Concat(parts.Take(2).Select(x => char.ToUpperInvariant(x[0])));
+    }
+}

@@ -67,11 +67,8 @@ namespace Attendance.Reader.Worker.Persistence.Migrations
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
-            migrationBuilder.DropTable(
-                name: "CachedCardAssignments");
-
-            migrationBuilder.DropTable(
-                name: "QueuedScanEvents");
+            migrationBuilder.DropTable(name: "CachedCardAssignments");
+            migrationBuilder.DropTable(name: "QueuedScanEvents");
         }
     }
 }
